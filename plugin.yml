@@ -1,0 +1,9 @@
+name: CinematicAPI
+main: cinematic\Loader
+author: HydroGames
+api: 5.0.0
+version: 1.0.0
+permissions:
+  cinematic.command.editor:
+    default: op
+    description: "Editor Permission"

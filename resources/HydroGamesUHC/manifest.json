@@ -1,0 +1,18 @@
+{
+  "format_version": 2,
+  "header": {
+    "description": "made by Britty",
+    "name": "CinematicAPI",
+    "uuid": "7b46ee39-4d49-4899-860e-4fcfacff525d",
+    "version": [1, 0, 0],
+    "min_engine_version": [ 1, 21, 0 ]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "description": "made by Britty",
+      "uuid": "371098b4-a46a-4f12-92a6-06b0d0009061",
+      "version": [1, 0, 0]
+    }
+  ]
+}
