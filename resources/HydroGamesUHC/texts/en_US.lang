@@ -1,3 +1,0 @@
-map.position=Position: §f%s§r, §f%s§r, §f%s§r
-commands.message.display.incoming=§r§6[%1$s -> you]:§r %2$s
-commands.message.display.outgoing=§r§6[you -> %1$s]:§r %2$s
