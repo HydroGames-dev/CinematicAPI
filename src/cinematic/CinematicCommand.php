@@ -2,9 +2,8 @@
 
 namespace cinematic;
 
-use cinematic\Camera;
+use cinematic\CameraTest;
 use cinematic\CameraAPI;
-use cinematic\Loader;
 use pocketmine\command\Command;
 use pocketmine\command\CommandSender;
 use pocketmine\player\Player;
@@ -71,7 +70,7 @@ class CinematicCommand extends Command {
 					break;
 				case "test":
 					$sender->teleport(Server::getInstance()->getWorldManager()->getWorldByName("TestWorld")->getSafeSpawn());
-					Camera::getInstance()->createAnimationMap1($sender);
+					CameraTest::getInstance()->createAnimationMap1($sender);
 					break;
 			}
 		}

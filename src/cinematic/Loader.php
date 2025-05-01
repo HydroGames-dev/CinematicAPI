@@ -3,14 +3,9 @@
 namespace cinematic;
 
 use pocketmine\command\Command;
-use pocketmine\entity\{EntityFactory, EntityDataHelper};
-use pocketmine\nbt\tag\CompoundTag;
 use pocketmine\plugin\PluginBase;
 use pocketmine\utils\Config;
-use pocketmine\world\World;
 use cinematic\CinematicCommand;
-use Throwable;
-
 class Loader extends PluginBase {
 
 	public static Loader $instance;
@@ -23,14 +18,6 @@ class Loader extends PluginBase {
 	public function onEnable(): void{
 		$this->config = new Config($this->getDataFolder() . "/cinematic.json");
 		$this->getServer()->getPluginManager()->registerEvents(new CameraListener(), $this);
-		try{
-			EntityFactory::getInstance()->register(CameraEntity::class, function(World $world, CompoundTag $nbt) : CameraEntity {
-				return new CameraEntity(EntityDataHelper::parseLocation($nbt, $world), $nbt);
-			}, ['camera', "custom:camera"]);
-			$this->getServer()->getLogger()->info("[Cinematic] Registered CameraEntity");
-		}catch(Throwable $e){
-			$this->getServer()->getLogger()->error("[Cinematic] Entity Error: ".$e->getMessage());
-		}
 		$this->registerCommand(
 			new CinematicCommand("cinematic", "Camera System", "cinematic.command.editor", ["cm"])
 		);

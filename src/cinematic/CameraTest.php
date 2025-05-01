@@ -13,7 +13,7 @@ use pocketmine\player\Player;
 use pocketmine\Server;
 use pocketmine\network\mcpe\protocol\types\camera\CameraSetInstructionEaseType;
 
-class Camera{
+class CameraTest{
 	use SingletonTrait;
 
 	private $savedPositon = null;
