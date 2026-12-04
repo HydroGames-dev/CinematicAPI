@@ -1,0 +1,1194 @@
+/**
+ * CinematicAPI core library for the browser (and Node).
+ *
+ * A faithful JavaScript port of the PHP plugin's maths and data formats:
+ *  - src/cinematic/camera/Ease.php             -> Ease
+ *  - src/cinematic/math/CameraMath.php         -> CameraMath (+ Rotation helpers)
+ *  - src/cinematic/path/*.php                  -> Keyframe, CameraPath, Interpolation, PlaybackMode, PathGenerator
+ *  - src/cinematic/replay/Replay.php (subset)  -> Replay (parsing + toCameraPath)
+ *  - src/cinematic/util/Json.php / Colors.php  -> Json, Colors
+ *
+ * Every formula, default value and JSON key mirrors the PHP code, so a path sampled here is the path the
+ * server plays. This file has no DOM dependency: it is also imported by the Node self-test (docs/tests).
+ *
+ * Conventions (Minecraft):
+ *  - yaw 0 = south (+Z), 90 = west (-X), 180 = north (-Z), 270 = east (+X)
+ *  - pitch -90 = straight up, 0 = horizon, 90 = straight down
+ *  - vectors are plain objects {x, y, z}
+ */
+
+// ---------------------------------------------------------------------------------------------------------------
+// Small helpers
+
+/** PHP-compatible round(): half away from zero, with PHP's "pre-rounding" to 15 significant digits. */
+export function phpRound(value, precision = 0) {
+	if (!Number.isFinite(value)) return value;
+	const factor = 10 ** precision;
+	const scaled = Number((Math.abs(value) * factor).toPrecision(15));
+	const result = Math.round(scaled) / factor;
+	return value < 0 ? -result : result;
+}
+
+/** PHP fmod(): the result has the sign of the dividend, exactly like JavaScript's % operator. */
+export const fmod = (a, b) => a % b;
+
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const DEG = Math.PI / 180;
+
+export const vec = (x = 0, y = 0, z = 0) => ({ x, y, z });
+export const vecAdd = (a, b) => vec(a.x + b.x, a.y + b.y, a.z + b.z);
+export const vecSub = (a, b) => vec(a.x - b.x, a.y - b.y, a.z - b.z);
+export const vecScale = (a, s) => vec(a.x * s, a.y * s, a.z * s);
+export const vecDistance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+export const vecCopy = (a) => (a == null ? null : vec(a.x, a.y, a.z));
+
+// ---------------------------------------------------------------------------------------------------------------
+// Json (src/cinematic/util/Json.php): lenient readers, rounded writers
+
+export const Json = {
+	fromVector3(v, precision = 4) {
+		return { x: phpRound(v.x, precision), y: phpRound(v.y, precision), z: phpRound(v.z, precision) };
+	},
+	fromVector2(v, precision = 4) {
+		return { x: phpRound(v.x, precision), y: phpRound(v.y, precision) };
+	},
+	/** Accepts {"x","y","z"} or [x, y, z]. */
+	toVector3(value, field = 'vector') {
+		if (Array.isArray(value) && value.length === 3) {
+			return vec(Json.float(value[0], field), Json.float(value[1], field), Json.float(value[2], field));
+		}
+		if (value && typeof value === 'object' && !Array.isArray(value) && value.x != null && value.y != null && value.z != null) {
+			return vec(Json.float(value.x, field), Json.float(value.y, field), Json.float(value.z, field));
+		}
+		throw new Error(`"${field}" must be {"x":..,"y":..,"z":..} or [x, y, z]`);
+	},
+	toVector3OrNull(value, field = 'vector') {
+		return value == null ? null : Json.toVector3(value, field);
+	},
+	toVector2(value, field = 'vector') {
+		if (Array.isArray(value) && value.length === 2) {
+			return { x: Json.float(value[0], field), y: Json.float(value[1], field) };
+		}
+		if (value && typeof value === 'object' && value.x != null && value.y != null) {
+			return { x: Json.float(value.x, field), y: Json.float(value.y, field) };
+		}
+		throw new Error(`"${field}" must be {"x":..,"y":..} or [x, y]`);
+	},
+	float(value, field = 'value') {
+		if (typeof value === 'number' && Number.isFinite(value)) return value;
+		if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+		throw new Error(`"${field}" must be a number`);
+	},
+	floatOrNull(value, field = 'value') {
+		return value == null ? null : Json.float(value, field);
+	},
+	int(value, field = 'value') {
+		return Math.trunc(Json.float(value, field));
+	},
+	string(value, field = 'value') {
+		if (typeof value === 'string') return value;
+		if (typeof value === 'number') return String(value);
+		throw new Error(`"${field}" must be a string`);
+	},
+	bool(value, field = 'value') {
+		if (typeof value === 'boolean') return value;
+		if (value === 1 || value === 0 || value === 'true' || value === 'false') return value === 1 || value === 'true';
+		throw new Error(`"${field}" must be true or false`);
+	},
+	array(value, field = 'value') {
+		if (value === null || typeof value !== 'object') throw new Error(`"${field}" must be an object or list`);
+		return value;
+	},
+};
+
+/** PHP's array_is_list() for decoded JSON: arrays are lists, and so is an empty object ({} decodes to []). */
+export function isJsonList(value) {
+	if (Array.isArray(value)) return true;
+	return value !== null && typeof value === 'object' && Object.keys(value).length === 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Ease (src/cinematic/camera/Ease.php)
+
+/** Every curve, in the declaration order of the PHP enum (used by Ease::fromOrdinal for 1.x files). */
+export const EASES = [
+	'linear', 'spring',
+	'in_quad', 'out_quad', 'in_out_quad',
+	'in_cubic', 'out_cubic', 'in_out_cubic',
+	'in_quart', 'out_quart', 'in_out_quart',
+	'in_quint', 'out_quint', 'in_out_quint',
+	'in_sine', 'out_sine', 'in_out_sine',
+	'in_expo', 'out_expo', 'in_out_expo',
+	'in_circ', 'out_circ', 'in_out_circ',
+	'in_bounce', 'out_bounce', 'in_out_bounce',
+	'in_back', 'out_back', 'in_out_back',
+	'in_elastic', 'out_elastic', 'in_out_elastic',
+	'inverse_lerp',
+];
+
+function bounceOut(t) {
+	const n1 = 7.5625;
+	const d1 = 2.75;
+	if (t < 1 / d1) return n1 * t * t;
+	if (t < 2 / d1) { t -= 1.5 / d1; return n1 * t * t + 0.75; }
+	if (t < 2.5 / d1) { t -= 2.25 / d1; return n1 * t * t + 0.9375; }
+	t -= 2.625 / d1;
+	return n1 * t * t + 0.984375;
+}
+
+const EASE_FUNCTIONS = {
+	linear: (t) => t,
+	inverse_lerp: (t) => t,
+	spring: (t) => 1 - Math.cos(t * Math.PI * 4.5) * Math.exp(-6 * t),
+
+	in_quad: (t) => t * t,
+	out_quad: (t) => 1 - (1 - t) * (1 - t),
+	in_out_quad: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
+
+	in_cubic: (t) => t ** 3,
+	out_cubic: (t) => 1 - Math.pow(1 - t, 3),
+	in_out_cubic: (t) => (t < 0.5 ? 4 * t ** 3 : 1 - Math.pow(-2 * t + 2, 3) / 2),
+
+	in_quart: (t) => t ** 4,
+	out_quart: (t) => 1 - Math.pow(1 - t, 4),
+	in_out_quart: (t) => (t < 0.5 ? 8 * t ** 4 : 1 - Math.pow(-2 * t + 2, 4) / 2),
+
+	in_quint: (t) => t ** 5,
+	out_quint: (t) => 1 - Math.pow(1 - t, 5),
+	in_out_quint: (t) => (t < 0.5 ? 16 * t ** 5 : 1 - Math.pow(-2 * t + 2, 5) / 2),
+
+	in_sine: (t) => 1 - Math.cos((t * Math.PI) / 2),
+	out_sine: (t) => Math.sin((t * Math.PI) / 2),
+	in_out_sine: (t) => -(Math.cos(Math.PI * t) - 1) / 2,
+
+	in_expo: (t) => (t <= 0 ? 0 : Math.pow(2, 10 * t - 10)),
+	out_expo: (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t)),
+	in_out_expo: (t) => {
+		if (t <= 0) return 0;
+		if (t >= 1) return 1;
+		if (t < 0.5) return Math.pow(2, 20 * t - 10) / 2;
+		return (2 - Math.pow(2, -20 * t + 10)) / 2;
+	},
+
+	in_circ: (t) => 1 - Math.sqrt(1 - t * t),
+	out_circ: (t) => Math.sqrt(1 - Math.pow(t - 1, 2)),
+	in_out_circ: (t) => (t < 0.5
+		? (1 - Math.sqrt(1 - Math.pow(2 * t, 2))) / 2
+		: (Math.sqrt(1 - Math.pow(-2 * t + 2, 2)) + 1) / 2),
+
+	in_bounce: (t) => 1 - bounceOut(1 - t),
+	out_bounce: (t) => bounceOut(t),
+	in_out_bounce: (t) => (t < 0.5 ? (1 - bounceOut(1 - 2 * t)) / 2 : (1 + bounceOut(2 * t - 1)) / 2),
+
+	in_back: (t) => 2.70158 * t ** 3 - 1.70158 * t * t,
+	out_back: (t) => 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2),
+	in_out_back: (t) => (t < 0.5
+		? (Math.pow(2 * t, 2) * ((2.5949095 + 1) * 2 * t - 2.5949095)) / 2
+		: (Math.pow(2 * t - 2, 2) * ((2.5949095 + 1) * (t * 2 - 2) + 2.5949095) + 2) / 2),
+
+	in_elastic: (t) => {
+		if (t <= 0) return 0;
+		if (t >= 1) return 1;
+		return -Math.pow(2, 10 * t - 10) * Math.sin((t * 10 - 10.75) * ((2 * Math.PI) / 3));
+	},
+	out_elastic: (t) => {
+		if (t <= 0) return 0;
+		if (t >= 1) return 1;
+		return Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1;
+	},
+	in_out_elastic: (t) => {
+		if (t <= 0) return 0;
+		if (t >= 1) return 1;
+		if (t < 0.5) return -(Math.pow(2, 20 * t - 10) * Math.sin((20 * t - 11.125) * ((2 * Math.PI) / 4.5))) / 2;
+		return (Math.pow(2, -20 * t + 10) * Math.sin((20 * t - 11.125) * ((2 * Math.PI) / 4.5))) / 2 + 1;
+	},
+};
+
+export const Ease = {
+	LINEAR: 'linear',
+	values: EASES,
+
+	/** Evaluates a curve. t is clamped to 0..1; back/elastic/spring curves overshoot on purpose. */
+	apply(name, t) {
+		const fn = EASE_FUNCTIONS[name];
+		if (!fn) throw new Error(`Unknown ease "${name}"`);
+		return fn(clamp(t, 0, 1));
+	},
+
+	/** "in_out_sine" -> "In Out Sine" (Ease::getDisplayName()). */
+	displayName(name) {
+		return name.split('_').map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
+	},
+
+	/** "in_out_sine" -> "IN_OUT_SINE" (the PHP enum case name). */
+	caseName(name) {
+		return name.toUpperCase();
+	},
+
+	/** Ease::tryFromString(): accepts in_out_sine, inOutSine, easeInOutSine, IN-OUT-SINE, "in out sine". */
+	tryFromString(name) {
+		if (typeof name !== 'string') return null;
+		let normalized = name.trim();
+		normalized = normalized.replace(/([a-z])([A-Z])/g, '$1_$2');
+		normalized = normalized.replace(/[\s-]+/g, '_').toLowerCase();
+		if (normalized.startsWith('ease_')) normalized = normalized.slice(5);
+		return EASES.includes(normalized) ? normalized : null;
+	},
+
+	fromString(name) {
+		const ease = Ease.tryFromString(name);
+		if (ease === null) throw new Error(`Unknown ease "${name}". Valid values: ${EASES.join(', ')}`);
+		return ease;
+	},
+
+	/** Old integer constants of CinematicAPI 1.x files. */
+	fromOrdinal(ordinal) {
+		return EASES[ordinal] ?? 'linear';
+	},
+
+	/** Whether the curve leaves the 0..1 range. */
+	overshoots(name) {
+		return /back|elastic|spring/.test(name);
+	},
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// CameraMath (src/cinematic/math/CameraMath.php) + Rotation helpers
+
+export const CameraMath = {
+	/** Rotation {yaw, pitch} needed to look from `from` towards `to`. */
+	lookAt(from, to) {
+		const dx = to.x - from.x;
+		const dy = to.y - from.y;
+		const dz = to.z - from.z;
+		const horizontal = Math.sqrt(dx * dx + dz * dz);
+		if (horizontal < 1.0e-9 && Math.abs(dy) < 1.0e-9) return { yaw: 0, pitch: 0 };
+		const yaw = horizontal < 1.0e-9 ? 0.0 : Math.atan2(dz, dx) / DEG - 90.0;
+		const pitch = -Math.atan2(dy, horizontal) / DEG;
+		return { yaw: CameraMath.wrapDegrees(yaw), pitch };
+	},
+
+	/** Unit direction vector of a yaw/pitch (Entity::getDirectionVector()). */
+	direction(yaw, pitch) {
+		const y = -Math.sin(pitch * DEG);
+		const xz = Math.cos(pitch * DEG);
+		return vec(-xz * Math.sin(yaw * DEG), y, xz * Math.cos(yaw * DEG));
+	},
+
+	horizontalDirection(yaw) {
+		return vec(-Math.sin(yaw * DEG), 0.0, Math.cos(yaw * DEG));
+	},
+
+	/** Point on a horizontal circle; angle 0 = south (+Z), increasing like yaw. */
+	orbitPoint(center, radius, angleDegrees, height = 0.0) {
+		const rad = angleDegrees * DEG;
+		return vec(center.x - Math.sin(rad) * radius, center.y + height, center.z + Math.cos(rad) * radius);
+	},
+
+	/** Wraps an angle into (-180, 180]. */
+	wrapDegrees(angle) {
+		angle = fmod(angle, 360.0);
+		if (angle <= -180.0) angle += 360.0;
+		else if (angle > 180.0) angle -= 360.0;
+		return angle;
+	},
+
+	clampPitch(pitch) {
+		return clamp(pitch, -90.0, 90.0);
+	},
+
+	angleDelta(from, to) {
+		return CameraMath.wrapDegrees(to - from);
+	},
+
+	lerpAngle(from, to, t) {
+		return from + CameraMath.angleDelta(from, to) * t;
+	},
+
+	lerp(a, b, t) {
+		return a + (b - a) * t;
+	},
+
+	lerpVector(a, b, t) {
+		return vec(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+	},
+
+	unwrapAngles(angles) {
+		const result = [];
+		let previous = null;
+		for (const angle of angles) {
+			const value = previous === null ? angle : previous + CameraMath.angleDelta(previous, angle);
+			result.push(value);
+			previous = value;
+		}
+		return result;
+	},
+
+	/** Uniform Catmull-Rom between p1 and p2. */
+	catmullRom(p0, p1, p2, p3, t) {
+		const t2 = t * t;
+		const t3 = t2 * t;
+		return 0.5 * (
+			(2 * p1) +
+			(-p0 + p2) * t +
+			(2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+			(-p0 + 3 * p1 - 3 * p2 + p3) * t3
+		);
+	},
+
+	catmullRomVector(p0, p1, p2, p3, t) {
+		return vec(
+			CameraMath.catmullRom(p0.x, p1.x, p2.x, p3.x, t),
+			CameraMath.catmullRom(p0.y, p1.y, p2.y, p3.y, t),
+			CameraMath.catmullRom(p0.z, p1.z, p2.z, p3.z, t),
+		);
+	},
+
+	/** Frame-rate independent exponential smoothing factor (0 sharpness = no smoothing). */
+	smoothingFactor(sharpness, deltaSeconds) {
+		if (sharpness <= 0.0) return 1.0;
+		return 1.0 - Math.exp(-sharpness * deltaSeconds);
+	},
+};
+
+/** Rotation::lerp(): shortest way for yaw, linear pitch. */
+export function lerpRotation(a, b, t) {
+	return { yaw: CameraMath.lerpAngle(a.yaw, b.yaw, t), pitch: a.pitch + (b.pitch - a.pitch) * t };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Enums
+
+export const Interpolation = {
+	LINEAR: 'linear',
+	CATMULL_ROM: 'catmull_rom',
+	STEP: 'step',
+	values: ['catmull_rom', 'linear', 'step'],
+	labels: { catmull_rom: 'Smooth curve (Catmull-Rom)', linear: 'Straight lines', step: 'Cuts (no movement)' },
+	fromString(name) {
+		switch (String(name).trim().toLowerCase()) {
+			case 'linear': case 'line': case 'straight': return 'linear';
+			case 'catmull_rom': case 'catmull-rom': case 'catmullrom': case 'catmull': case 'smooth': case 'spline': case 'curve': return 'catmull_rom';
+			case 'step': case 'cut': case 'cuts': case 'none': return 'step';
+			default: throw new Error(`Unknown interpolation "${name}" (use linear, catmull_rom or step)`);
+		}
+	},
+};
+
+export const PlaybackMode = {
+	SMOOTH: 'smooth',
+	KEYFRAME: 'keyframe',
+	SPLINE: 'spline',
+	values: ['smooth', 'keyframe', 'spline'],
+	descriptions: {
+		smooth: 'Server samples the path every tick (recommended: every interpolation, look-at and FOV).',
+		keyframe: 'One camera instruction per keyframe; curves are flattened to straight lines.',
+		spline: 'Experimental native client spline; smoothest, ignores FOV.',
+	},
+	fromString(name) {
+		switch (String(name).trim().toLowerCase()) {
+			case 'smooth': case 'server': case 'sampled': return 'smooth';
+			case 'keyframe': case 'keyframes': case 'native': case 'ease': return 'keyframe';
+			case 'spline': case 'client': return 'spline';
+			default: throw new Error(`Unknown playback mode "${name}" (use smooth, keyframe or spline)`);
+		}
+	},
+};
+
+export const ShakeType = {
+	values: ['rotational', 'positional'],
+	fromString(name) {
+		switch (String(name).toLowerCase()) {
+			case 'positional': case 'position': case 'pos': return 'positional';
+			case 'rotational': case 'rotation': case 'rot': return 'rotational';
+			default: throw new Error(`Unknown shake type "${name}" (use positional or rotational)`);
+		}
+	},
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Keyframe (src/cinematic/path/Keyframe.php)
+
+export class Keyframe {
+	/**
+	 * `duration` = seconds to travel FROM the previous keyframe TO this one, `hold` = seconds to stay here,
+	 * `ease` shapes the movement arriving here. The camera looks at `lookAt` when set, otherwise yaw/pitch.
+	 */
+	constructor(position, { yaw = 0.0, pitch = 0.0, lookAt = null, duration = 2.0, hold = 0.0, ease = 'linear', fov = null, label = '' } = {}) {
+		this.position = vecCopy(position);
+		this.yaw = yaw;
+		this.pitch = pitch; // like the PHP constructor: not clamped (only rotation() clamps)
+		this.lookAt = vecCopy(lookAt);
+		this.duration = Math.max(0.0, duration);
+		this.hold = Math.max(0.0, hold);
+		this.ease = ease;
+		this.fov = fov;
+		this.label = label;
+	}
+
+	/** Keyframe::rotation(): sets yaw/pitch, clamping the pitch. */
+	setRotation(yaw, pitch) {
+		this.yaw = yaw;
+		this.pitch = CameraMath.clampPitch(pitch);
+		return this;
+	}
+
+	setDuration(seconds) { this.duration = Math.max(0.0, seconds); return this; }
+
+	setHold(seconds) { this.hold = Math.max(0.0, seconds); return this; }
+
+	/** Effective rotation: towards lookAt if set, otherwise yaw/pitch. */
+	getRotation() {
+		if (this.lookAt !== null) return CameraMath.lookAt(this.position, this.lookAt);
+		return { yaw: this.yaw, pitch: this.pitch };
+	}
+
+	translate(offset) {
+		this.position = vecAdd(this.position, offset);
+		if (this.lookAt !== null) this.lookAt = vecAdd(this.lookAt, offset);
+		return this;
+	}
+
+	copy() {
+		return new Keyframe(this.position, {
+			yaw: this.yaw, pitch: this.pitch, lookAt: this.lookAt, duration: this.duration, hold: this.hold,
+			ease: this.ease, fov: this.fov, label: this.label,
+		});
+	}
+
+	/** Keyframe::toArray(): exact keys, order and rounding of the PHP serializer. */
+	toArray() {
+		const data = {
+			position: Json.fromVector3(this.position),
+			yaw: phpRound(this.yaw, 3),
+			pitch: phpRound(this.pitch, 3),
+			duration: phpRound(this.duration, 3),
+			hold: phpRound(this.hold, 3),
+			ease: this.ease,
+		};
+		if (this.lookAt !== null) data.lookAt = Json.fromVector3(this.lookAt);
+		if (this.fov !== null) data.fov = this.fov;
+		if (this.label !== '') data.label = this.label;
+		return data;
+	}
+
+	/** Keyframe::fromArray(): current format and 1.x waypoints ({"easeTime", "easeType": int}). */
+	static fromArray(data) {
+		let ease = 'linear';
+		const rawEase = data.ease ?? data.easeType ?? null;
+		if (typeof rawEase === 'string') ease = Ease.fromString(rawEase);
+		else if (typeof rawEase === 'number' && Number.isInteger(rawEase)) ease = Ease.fromOrdinal(rawEase);
+		const label = data.label ?? data.name ?? '';
+		return new Keyframe(Json.toVector3(data.position ?? null, 'position'), {
+			yaw: Json.float(data.yaw ?? 0.0, 'yaw'),
+			pitch: Json.float(data.pitch ?? 0.0, 'pitch'),
+			lookAt: Json.toVector3OrNull(data.lookAt ?? null, 'lookAt'),
+			duration: Json.float(data.duration ?? data.easeTime ?? 2.0, 'duration'),
+			hold: Json.float(data.hold ?? 0.0, 'hold'),
+			ease,
+			fov: Json.floatOrNull(data.fov ?? null, 'fov'),
+			label: typeof label === 'string' ? label : '',
+		});
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// CameraPath (src/cinematic/path/CameraPath.php)
+
+export class CameraPath {
+	static FORMAT = 'cinematic:path';
+	static VERSION = 2;
+	static DEFAULT_FOV = 70.0;
+	static DEFAULT_PRESET = 'minecraft:free';
+
+	constructor(name = 'path') {
+		this.name = name;
+		/** @type {Keyframe[]} */
+		this.keyframes = [];
+		this.interpolation = Interpolation.CATMULL_ROM;
+		this.loop = false;
+		this.world = null;
+		this.preset = CameraPath.DEFAULT_PRESET;
+		this.author = '';
+		this.description = '';
+	}
+
+	static create(name = 'path') { return new CameraPath(name); }
+
+	// --- fluent builder (same names as PHP) ---
+	setInterpolation(interpolation) { this.interpolation = Interpolation.fromString(interpolation); return this; }
+	setLoop(loop = true) { this.loop = loop; return this; }
+
+	add(...keyframes) { this.keyframes.push(...keyframes); return this; }
+
+	/** CameraPath::point(position, yaw, pitch, duration = 2, ease = linear, hold = 0) */
+	point(position, yaw = 0.0, pitch = 0.0, duration = 2.0, ease = 'linear', hold = 0.0) {
+		return this.add(new Keyframe(position, { yaw, pitch, duration, hold, ease }));
+	}
+
+	/** CameraPath::lookingAt(position, lookAt, duration = 2, ease = linear, hold = 0) */
+	lookingAt(position, lookAt, duration = 2.0, ease = 'linear', hold = 0.0) {
+		return this.add(new Keyframe(position, { lookAt, duration, hold, ease }));
+	}
+
+	insert(index, keyframe) {
+		index = clamp(index, 0, this.keyframes.length);
+		this.keyframes.splice(index, 0, keyframe);
+		return this;
+	}
+
+	remove(index) {
+		const removed = this.keyframes[index] ?? null;
+		if (removed !== null) this.keyframes.splice(index, 1);
+		return removed;
+	}
+
+	move(from, to) {
+		const keyframe = this.remove(from);
+		if (keyframe !== null) this.insert(to, keyframe);
+		return this;
+	}
+
+	count() { return this.keyframes.length; }
+
+	// --- timing ---
+
+	/** Whether keyframe `index` has an outgoing segment. */
+	hasSegment(index) {
+		const n = this.keyframes.length;
+		return index < n - 1 || (this.loop && n > 1);
+	}
+
+	/** Duration of the segment leaving keyframe `index` (= the next keyframe's duration). */
+	getSegmentDuration(index) {
+		if (!this.hasSegment(index)) return 0.0;
+		return this.keyframes[(index + 1) % this.keyframes.length].duration;
+	}
+
+	/** Total playback time in seconds, including holds. */
+	getDuration() {
+		let total = 0.0;
+		this.keyframes.forEach((keyframe, index) => { total += keyframe.hold + this.getSegmentDuration(index); });
+		return total;
+	}
+
+	/** Time at which the camera reaches each keyframe. */
+	getKeyframeTimes() {
+		const times = [];
+		let t = 0.0;
+		this.keyframes.forEach((keyframe, index) => {
+			times.push(t);
+			t += keyframe.hold + this.getSegmentDuration(index);
+		});
+		return times;
+	}
+
+	/** Recomputes every duration so the camera travels at a constant speed (blocks per second). */
+	setSpeed(blocksPerSecond) {
+		if (blocksPerSecond <= 0) throw new Error('Speed must be positive');
+		const n = this.keyframes.length;
+		for (let i = 0; i < n; ++i) {
+			if (this.hasSegment(i)) this.keyframes[(i + 1) % n].setDuration(this.getSegmentLength(i) / blocksPerSecond);
+		}
+		return this;
+	}
+
+	/** Scales the travel durations (not holds) so the whole path lasts `seconds`. */
+	setTotalDuration(seconds) {
+		let holds = 0.0;
+		let travel = 0.0;
+		const n = this.keyframes.length;
+		for (let i = 0; i < n; ++i) {
+			holds += this.keyframes[i].hold;
+			travel += this.getSegmentDuration(i);
+		}
+		if (travel <= 0) return this;
+		const factor = Math.max(0.0, seconds - holds) / travel;
+		for (let i = 0; i < n; ++i) {
+			if (this.hasSegment(i)) {
+				const next = this.keyframes[(i + 1) % n];
+				next.setDuration(next.duration * factor);
+			}
+		}
+		return this;
+	}
+
+	// --- sampling ---
+
+	/**
+	 * Where the camera is, and where it looks, at a time (seconds).
+	 * @returns {{position: {x:number,y:number,z:number}, rotation: {yaw:number,pitch:number}, fov: number|null, keyframe: number, segmentProgress: number}}
+	 */
+	sample(time) {
+		const n = this.keyframes.length;
+		if (n === 0) throw new Error('Cannot sample an empty path');
+		if (n === 1) return this.keyframeSample(0, 0.0);
+		const total = this.getDuration();
+		if (this.loop && total > 0) {
+			time = fmod(time, total);
+			if (time < 0) time += total;
+		} else {
+			time = clamp(time, 0.0, total);
+		}
+
+		let t = 0.0;
+		for (let i = 0; i < n; ++i) {
+			const hold = this.keyframes[i].hold;
+			if (time <= t + hold) return this.keyframeSample(i, 0.0);
+			t += hold;
+			if (!this.hasSegment(i)) return this.keyframeSample(i, 0.0);
+			const duration = this.getSegmentDuration(i);
+			if (duration > 0 && time <= t + duration) return this.segmentSample(i, (i + 1) % n, (time - t) / duration);
+			t += duration;
+		}
+		return this.keyframeSample(this.loop ? 0 : n - 1, 0.0);
+	}
+
+	sampleProgress(progress) {
+		return this.sample(progress * this.getDuration());
+	}
+
+	keyframeSample(index, progress) {
+		const keyframe = this.keyframes[index];
+		return { position: vecCopy(keyframe.position), rotation: keyframe.getRotation(), fov: keyframe.fov, keyframe: index, segmentProgress: progress };
+	}
+
+	neighbor(index, direction) {
+		const n = this.keyframes.length;
+		const result = index + direction;
+		if (this.loop) return ((result % n) + n) % n;
+		return clamp(result, 0, n - 1);
+	}
+
+	segmentSample(from, to, local) {
+		if (this.interpolation === Interpolation.STEP) return this.keyframeSample(from, local);
+		const a = this.keyframes[from];
+		const b = this.keyframes[to];
+		const u = Ease.apply(b.ease, local);
+		const position = this.interpolatePosition(from, to, u);
+
+		let rotation;
+		if (a.lookAt !== null && b.lookAt !== null) {
+			rotation = CameraMath.lookAt(position, CameraMath.lerpVector(a.lookAt, b.lookAt, u));
+		} else if (this.interpolation === Interpolation.CATMULL_ROM) {
+			const r0 = this.keyframes[this.neighbor(from, -1)].getRotation();
+			const r1 = a.getRotation();
+			const r2 = b.getRotation();
+			const r3 = this.keyframes[this.neighbor(to, 1)].getRotation();
+			// make the four yaws continuous around r1 so the spline never spins the long way
+			const y1 = r1.yaw;
+			const y0 = y1 + CameraMath.angleDelta(y1, r0.yaw);
+			const y2 = y1 + CameraMath.angleDelta(y1, r2.yaw);
+			const y3 = y2 + CameraMath.angleDelta(r2.yaw, r3.yaw);
+			rotation = {
+				yaw: CameraMath.catmullRom(y0, y1, y2, y3, u),
+				pitch: CameraMath.clampPitch(CameraMath.catmullRom(r0.pitch, r1.pitch, r2.pitch, r3.pitch, u)),
+			};
+		} else {
+			rotation = lerpRotation(a.getRotation(), b.getRotation(), u);
+		}
+
+		const fovA = a.fov;
+		const fovB = b.fov;
+		const fov = fovA === null && fovB === null ? null : CameraMath.lerp(fovA ?? CameraPath.DEFAULT_FOV, fovB ?? CameraPath.DEFAULT_FOV, u);
+		return { position, rotation, fov, keyframe: from, segmentProgress: u };
+	}
+
+	interpolatePosition(from, to, u) {
+		const p1 = this.keyframes[from].position;
+		const p2 = this.keyframes[to].position;
+		if (this.interpolation === Interpolation.CATMULL_ROM) {
+			const p0 = this.keyframes[this.neighbor(from, -1)].position;
+			const p3 = this.keyframes[this.neighbor(to, 1)].position;
+			return CameraMath.catmullRomVector(p0, p1, p2, p3, u);
+		}
+		return CameraMath.lerpVector(p1, p2, u);
+	}
+
+	/** Approximate length (blocks) of the segment leaving keyframe `index`. */
+	getSegmentLength(index, resolution = 16) {
+		if (!this.hasSegment(index) || this.interpolation === Interpolation.STEP) return 0.0;
+		const to = (index + 1) % this.keyframes.length;
+		let length = 0.0;
+		let previous = this.interpolatePosition(index, to, 0.0);
+		for (let i = 1; i <= resolution; ++i) {
+			const point = this.interpolatePosition(index, to, i / resolution);
+			length += vecDistance(point, previous);
+			previous = point;
+		}
+		return length;
+	}
+
+	getLength(resolution = 16) {
+		let length = 0.0;
+		for (let i = 0; i < this.keyframes.length; ++i) length += this.getSegmentLength(i, resolution);
+		return length;
+	}
+
+	/**
+	 * Geometry of the curve (independent of timing) for drawing: `resolution` points per segment.
+	 * For step paths the straight connections are returned (the camera cuts along them).
+	 */
+	getCurvePoints(resolution = 24) {
+		const n = this.keyframes.length;
+		if (n === 0) return [];
+		if (n === 1) return [vecCopy(this.keyframes[0].position)];
+		const points = [vecCopy(this.keyframes[0].position)];
+		for (let i = 0; i < n; ++i) {
+			if (!this.hasSegment(i)) break;
+			const to = (i + 1) % n;
+			if (this.interpolation === Interpolation.STEP) {
+				points.push(vecCopy(this.keyframes[to].position));
+				continue;
+			}
+			for (let s = 1; s <= resolution; ++s) points.push(this.interpolatePosition(i, to, s / resolution));
+		}
+		return points;
+	}
+
+	// --- transformations ---
+
+	/** Moves the whole path (positions and look-at points). */
+	translate(offset) {
+		for (const keyframe of this.keyframes) keyframe.translate(offset);
+		return this;
+	}
+
+	/** Copy travelling in the opposite direction (port of CameraPath::reversed()). */
+	reversed() {
+		const copy = this.copy();
+		const old = this.keyframes;
+		const n = old.length;
+		const reversed = [...old].reverse().map((k) => k.copy());
+		for (let k = 1; k < n; ++k) {
+			const source = old[n - k];
+			reversed[k].setDuration(source.duration);
+			reversed[k].ease = source.ease;
+		}
+		copy.keyframes = reversed;
+		return copy;
+	}
+
+	copy(name = null) {
+		const copy = new CameraPath(name ?? this.name);
+		copy.interpolation = this.interpolation;
+		copy.loop = this.loop;
+		copy.world = this.world;
+		copy.preset = this.preset;
+		copy.author = this.author;
+		copy.description = this.description;
+		copy.keyframes = this.keyframes.map((k) => k.copy());
+		return copy;
+	}
+
+	/** Axis-aligned bounds of keyframe positions (and look-at points). */
+	getBounds(includeLookAt = true) {
+		if (this.keyframes.length === 0) return null;
+		const min = vec(Infinity, Infinity, Infinity);
+		const max = vec(-Infinity, -Infinity, -Infinity);
+		const grow = (p) => {
+			min.x = Math.min(min.x, p.x); min.y = Math.min(min.y, p.y); min.z = Math.min(min.z, p.z);
+			max.x = Math.max(max.x, p.x); max.y = Math.max(max.y, p.y); max.z = Math.max(max.z, p.z);
+		};
+		for (const k of this.keyframes) {
+			grow(k.position);
+			if (includeLookAt && k.lookAt) grow(k.lookAt);
+		}
+		return { min, max, center: vecScale(vecAdd(min, max), 0.5) };
+	}
+
+	// --- serialization ---
+
+	/** CameraPath::toArray(): the exact JSON structure the plugin writes. */
+	toArray() {
+		const data = {
+			format: CameraPath.FORMAT,
+			version: CameraPath.VERSION,
+			name: this.name,
+			interpolation: this.interpolation,
+			loop: this.loop,
+			preset: this.preset,
+		};
+		if (this.world !== null) data.world = this.world;
+		if (this.author !== '' || this.description !== '') data.meta = { author: this.author, description: this.description };
+		data.keyframes = this.keyframes.map((k) => k.toArray());
+		return data;
+	}
+
+	/** CameraPath::fromArray(): current format, [x,y,z] vectors and CinematicAPI 1.x waypoint lists. */
+	static fromArray(data, fallbackName = 'path') {
+		if (isJsonList(data)) {
+			const path = new CameraPath(fallbackName);
+			path.interpolation = Interpolation.LINEAR;
+			const list = Array.isArray(data) ? data : [];
+			list.forEach((waypoint, index) => path.add(Keyframe.fromArray(Json.array(waypoint, `waypoint #${index}`))));
+			return path;
+		}
+		const name = data.name ?? fallbackName;
+		const path = new CameraPath(typeof name === 'string' && name !== '' ? name : fallbackName);
+		if (data.interpolation != null) path.interpolation = Interpolation.fromString(Json.string(data.interpolation, 'interpolation'));
+		path.loop = data.loop != null && Json.bool(data.loop, 'loop');
+		if (typeof data.world === 'string') path.world = data.world;
+		if (typeof data.preset === 'string') path.preset = data.preset;
+		if (data.meta && typeof data.meta === 'object') {
+			path.author = typeof data.meta.author === 'string' ? data.meta.author : '';
+			path.description = typeof data.meta.description === 'string' ? data.meta.description : '';
+		}
+		const keyframes = Json.array(data.keyframes ?? [], 'keyframes');
+		Object.values(keyframes).forEach((keyframe, index) => {
+			try {
+				path.add(Keyframe.fromArray(Json.array(keyframe, 'keyframe')));
+			} catch (e) {
+				throw new Error(`Keyframe #${index + 1}: ${e.message}`);
+			}
+		});
+		return path;
+	}
+
+	/** Pretty JSON with 4-space indentation (like PHP's JSON_PRETTY_PRINT). */
+	toJson(pretty = true) {
+		return JSON.stringify(this.toArray(), null, pretty ? 4 : undefined);
+	}
+
+	static fromJson(json, fallbackName = 'path') {
+		let data;
+		try {
+			data = JSON.parse(json);
+		} catch (e) {
+			throw new Error(`Invalid JSON: ${e.message}`);
+		}
+		return CameraPath.fromArray(Json.array(data, 'path'), fallbackName);
+	}
+}
+
+/** PathManager::isValidName(): letters, digits, "_", "-" and "." (max 64). Same rule for cutscenes and replays. */
+export function isValidName(name) {
+	return /^[A-Za-z0-9_\-.]{1,64}$/.test(name);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// PathGenerator (src/cinematic/path/PathGenerator.php)
+
+export const PathGenerator = {
+	/** A circle around a point, looking at it. 360 degrees closes into a loop. */
+	orbit(name, center, radius = 10.0, height = 5.0, duration = 12.0, points = 12, degrees = 360.0, startAngle = 0.0, lookHeight = 0.0) {
+		points = Math.max(3, Math.trunc(points));
+		const full = degrees >= 360.0;
+		const path = CameraPath.create(name).setInterpolation(Interpolation.CATMULL_ROM).setLoop(full);
+		const count = full ? points : points + 1;
+		const segmentTime = duration / points;
+		const lookAt = vecAdd(center, vec(0, lookHeight, 0));
+		for (let i = 0; i < count; ++i) {
+			const angle = startAngle + (degrees * i) / points;
+			path.lookingAt(CameraMath.orbitPoint(center, radius, angle, height), lookAt, segmentTime);
+		}
+		return path;
+	},
+
+	/** An orbit that changes radius and height while turning (reveal). */
+	spiral(name, center, fromRadius, toRadius, fromHeight, toHeight, turns = 1.0, duration = 15.0, pointsPerTurn = 12, startAngle = 0.0) {
+		const total = Math.max(4, Math.trunc(pointsPerTurn * turns));
+		const path = CameraPath.create(name).setInterpolation(Interpolation.CATMULL_ROM);
+		const segmentTime = duration / total;
+		for (let i = 0; i <= total; ++i) {
+			const t = i / total;
+			const angle = startAngle + 360.0 * turns * t;
+			const radius = CameraMath.lerp(fromRadius, toRadius, t);
+			const height = CameraMath.lerp(fromHeight, toHeight, t);
+			path.lookingAt(CameraMath.orbitPoint(center, radius, angle, height), center, segmentTime);
+		}
+		return path;
+	},
+
+	/** A straight move, optionally keeping a point in view. */
+	line(name, from, to, lookAt = null, duration = 5.0, ease = 'in_out_sine') {
+		const path = CameraPath.create(name).setInterpolation(Interpolation.LINEAR);
+		const direction = CameraMath.lookAt(from, to);
+		const start = new Keyframe(from, { yaw: direction.yaw, pitch: direction.pitch, lookAt, duration: 0.0 });
+		const end = new Keyframe(to, { yaw: direction.yaw, pitch: direction.pitch, lookAt, duration, hold: 0.0, ease });
+		return path.add(start, end);
+	},
+
+	/** A figure-eight (lemniscate) around a point. */
+	figureEight(name, center, radius = 12.0, height = 6.0, duration = 16.0, points = 16) {
+		points = Math.max(8, Math.trunc(points));
+		const path = CameraPath.create(name).setInterpolation(Interpolation.CATMULL_ROM).setLoop(true);
+		for (let i = 0; i < points; ++i) {
+			const t = (360.0 * i / points) * DEG;
+			const denominator = 1 + Math.sin(t) ** 2;
+			const x = (radius * Math.cos(t)) / denominator;
+			const z = ((radius * Math.sin(t) * Math.cos(t)) / denominator) * 2;
+			path.lookingAt(vecAdd(center, vec(x, height, z)), center, duration / points);
+		}
+		return path;
+	},
+
+	/** Rises straight up above a point while looking at it (crane / drone take-off). */
+	crane(name, base, fromHeight, toHeight, duration = 6.0, backOffset = 6.0) {
+		const from = vecAdd(base, vec(0, fromHeight, backOffset));
+		const to = vecAdd(base, vec(0, toHeight, backOffset));
+		return PathGenerator.line(name, from, to, base, duration);
+	},
+};
+
+/**
+ * Generator parameters as used by `/cinematic path generate <type> <name> key=value...` (PathCommands.php),
+ * including the command's defaults. `vector` params fall back to the player's eye position in game.
+ */
+export const GENERATORS = {
+	orbit: {
+		label: 'Orbit', aliases: ['circle'], description: 'Circle around a point, looking at it. 360° closes into a loop.',
+		params: [
+			{ key: 'center', type: 'vector', label: 'Center', required: true },
+			{ key: 'radius', type: 'float', default: 10.0 },
+			{ key: 'height', type: 'float', default: 5.0, help: 'Height above the center' },
+			{ key: 'duration', type: 'float', default: 12.0 },
+			{ key: 'points', type: 'int', default: 12, help: 'Number of keyframes (min 3)' },
+			{ key: 'degrees', type: 'float', default: 360.0, help: 'How far to go around' },
+			{ key: 'start_angle', type: 'float', default: 0.0, help: '0 = south, 90 = west, 180 = north, 270 = east' },
+			{ key: 'look_height', type: 'float', default: 0.0, help: 'Look this much above the center' },
+		],
+		build: (name, p) => PathGenerator.orbit(name, p.center, p.radius, p.height, p.duration, p.points, p.degrees, p.start_angle, p.look_height),
+	},
+	spiral: {
+		label: 'Spiral', aliases: ['helix'], description: 'Orbit that changes radius and height while turning (reveal shot).',
+		params: [
+			{ key: 'center', type: 'vector', label: 'Center', required: true },
+			{ key: 'radius_from', type: 'float', default: 4.0 },
+			{ key: 'radius_to', type: 'float', default: 14.0 },
+			{ key: 'height_from', type: 'float', default: 1.0 },
+			{ key: 'height_to', type: 'float', default: 12.0 },
+			{ key: 'turns', type: 'float', default: 1.0 },
+			{ key: 'duration', type: 'float', default: 15.0 },
+			{ key: 'points', type: 'int', default: 12, help: 'Keyframes per turn' },
+			{ key: 'start_angle', type: 'float', default: 0.0 },
+		],
+		build: (name, p) => PathGenerator.spiral(name, p.center, p.radius_from, p.radius_to, p.height_from, p.height_to, p.turns, p.duration, p.points, p.start_angle),
+	},
+	line: {
+		label: 'Line / dolly', aliases: ['dolly'], description: 'Straight move, optionally keeping a point in view.',
+		params: [
+			{ key: 'from', type: 'vector', label: 'From', required: true },
+			{ key: 'to', type: 'vector', label: 'To', required: true },
+			{ key: 'look_at', type: 'vector', label: 'Look at', optional: true },
+			{ key: 'duration', type: 'float', default: 5.0 },
+			{ key: 'ease', type: 'ease', default: 'in_out_sine' },
+		],
+		build: (name, p) => PathGenerator.line(name, p.from, p.to, p.look_at ?? null, p.duration, p.ease),
+	},
+	figure8: {
+		label: 'Figure eight', aliases: ['figure_eight', 'eight'], description: 'Looping lemniscate around a point.',
+		params: [
+			{ key: 'center', type: 'vector', label: 'Center', required: true },
+			{ key: 'radius', type: 'float', default: 12.0 },
+			{ key: 'height', type: 'float', default: 6.0 },
+			{ key: 'duration', type: 'float', default: 16.0 },
+			{ key: 'points', type: 'int', default: 16, help: 'Number of keyframes (min 8)' },
+		],
+		build: (name, p) => PathGenerator.figureEight(name, p.center, p.radius, p.height, p.duration, p.points),
+	},
+	crane: {
+		label: 'Crane', aliases: ['rise'], description: 'Rises above a point while looking down at it.',
+		params: [
+			{ key: 'base', type: 'vector', label: 'Base', required: true },
+			{ key: 'from_height', type: 'float', default: 1.0 },
+			{ key: 'to_height', type: 'float', default: 12.0 },
+			{ key: 'duration', type: 'float', default: 6.0 },
+			{ key: 'back', type: 'float', default: 6.0, help: 'Distance south of the base (+Z)' },
+		],
+		build: (name, p) => PathGenerator.crane(name, p.base, p.from_height, p.to_height, p.duration, p.back),
+	},
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Colors (src/cinematic/util/Colors.php)
+
+/** DyeColor RGB values used by PocketMine-MP 5 (DyeColor::getRgbValue()). */
+export const DYE_COLORS = {
+	white: [0xf0, 0xf0, 0xf0], orange: [0xf9, 0x80, 0x1d], magenta: [0xc7, 0x4e, 0xbd], light_blue: [0x3a, 0xb3, 0xda],
+	yellow: [0xfe, 0xd8, 0x3d], lime: [0x80, 0xc7, 0x1f], pink: [0xf3, 0x8b, 0xaa], gray: [0x47, 0x4f, 0x52],
+	light_gray: [0x9d, 0x9d, 0x97], cyan: [0x16, 0x9c, 0x9c], purple: [0x89, 0x32, 0xb8], blue: [0x3c, 0x44, 0xaa],
+	brown: [0x83, 0x54, 0x32], green: [0x5e, 0x7c, 0x16], red: [0xb0, 0x2e, 0x26], black: [0x1d, 0x1d, 0x21],
+};
+
+export const Colors = {
+	/** Colors::parse(): "#ff8800", "f80", "black", "white" or a dye name. Returns [r, g, b]. */
+	parse(color) {
+		if (color == null) return [0, 0, 0];
+		const value = String(color).trim().toLowerCase();
+		if (value === 'black') return [0, 0, 0];
+		if (value === 'white') return [255, 255, 255];
+		let hex = value.replace(/^#+/, '');
+		if (/^[0-9a-f]{3}$/.test(hex)) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+		if (/^[0-9a-f]{6}$/.test(hex)) return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
+		const dye = value.replace(/[ -]/g, '_');
+		if (DYE_COLORS[dye]) return [...DYE_COLORS[dye]];
+		throw new Error(`Unknown colour "${color}". Use a hex value like #ff8800 or a dye colour name like light_blue`);
+	},
+	tryParse(color) {
+		try { return Colors.parse(color); } catch { return null; }
+	},
+	toHex([r, g, b]) {
+		return '#' + [r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('');
+	},
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Replay (src/cinematic/replay/Replay.php, ReplayFrame.php, ReplayActor.php) — read-only port for the viewer
+
+export const TICKS_PER_SECOND = 20;
+
+export class Replay {
+	constructor(data, fallbackName = 'replay') {
+		const format = Json.int(data.format ?? 1, 'format');
+		if (format > 1) throw new Error(`Replay format ${format} is newer than supported (1)`);
+		this.name = Json.string(data.name ?? fallbackName, 'name');
+		this.world = Json.string(data.world ?? 'world', 'world');
+		this.origin = Json.toVector3(data.origin ?? [0, 64, 0], 'origin');
+		this.recordedAt = Json.int(data.recordedAt ?? 0, 'recordedAt');
+		this.author = Json.string(data.author ?? '', 'author');
+		this.description = Json.string(data.description ?? '', 'description');
+		this.durationTicks = Math.max(0, Json.int(data.duration ?? 0, 'duration'));
+		/** @type {Map<number, {id:number, kind:string, type:string, name:string, width:number, height:number, hasSkin:boolean}>} */
+		this.actors = new Map();
+		for (const actor of Object.values(Json.array(data.actors ?? [], 'actors'))) {
+			const a = Json.array(actor, 'actors[]');
+			const parsed = {
+				id: Json.int(a.id ?? null, 'actor.id'),
+				kind: Json.string(a.kind ?? 'entity', 'actor.kind'),
+				type: Json.string(a.type ?? 'minecraft:armor_stand', 'actor.type'),
+				name: Json.string(a.name ?? '', 'actor.name'),
+				width: Json.float(a.width ?? 0.6, 'actor.width'),
+				height: Json.float(a.height ?? 1.8, 'actor.height'),
+				hasSkin: a.skin != null,
+			};
+			this.actors.set(parsed.id, parsed);
+		}
+		this.blockPalette = Object.values(Json.array(data.blockPalette ?? [], 'blockPalette')).map((e) => ({ name: Json.string(e.name ?? 'minecraft:air', 'name') }));
+		this.itemPalette = Object.values(Json.array(data.itemPalette ?? [], 'itemPalette'));
+		this.initialBlocks = Object.values(Json.array(data.initialBlocks ?? [], 'initialBlocks')).map((b) => [Json.int(b[0], 'x'), Json.int(b[1], 'y'), Json.int(b[2], 'z'), Json.int(b[3], 'palette index')]);
+
+		/** Frames sorted by tick: {t, move: Map<id,[x,y,z,yaw,pitch]>, state, spawn, despawn, blocks, events} */
+		this.frames = [];
+		for (const raw of Object.values(Json.array(data.frames ?? [], 'frames'))) {
+			const f = Json.array(raw, 'frames[]');
+			const frame = { t: Json.int(f.t ?? null, 'frame.t'), move: new Map(), state: new Map(), spawn: [], despawn: [], blocks: [], events: [] };
+			for (const [actor, move] of Object.entries(Json.array(f.move ?? [], 'frame.move'))) {
+				if (!Array.isArray(move) || move.length < 5) throw new Error(`frame.move.${actor} must be [x, y, z, yaw, pitch]`);
+				frame.move.set(Number(actor), move.slice(0, 5).map((v, i) => Json.float(v, ['x', 'y', 'z', 'yaw', 'pitch'][i])));
+			}
+			for (const [actor, state] of Object.entries(Json.array(f.state ?? [], 'frame.state'))) frame.state.set(Number(actor), Json.array(state, 'frame.state'));
+			frame.spawn = Object.values(Json.array(f.spawn ?? [], 'frame.spawn')).map((v) => Json.int(v, 'frame.spawn'));
+			frame.despawn = Object.values(Json.array(f.despawn ?? [], 'frame.despawn')).map((v) => Json.int(v, 'frame.despawn'));
+			frame.blocks = Object.values(Json.array(f.blocks ?? [], 'frame.blocks')).map((b) => [Json.int(b[0], 'x'), Json.int(b[1], 'y'), Json.int(b[2], 'z'), Json.int(b[3], 'palette index')]);
+			frame.events = Object.values(Json.array(f.events ?? [], 'frame.events'));
+			this.frames.push(frame);
+			this.durationTicks = Math.max(this.durationTicks, frame.t);
+		}
+		this.frames.sort((a, b) => a.t - b.t);
+	}
+
+	getDuration() { return this.durationTicks / TICKS_PER_SECOND; }
+
+	/** Reads a `.replay` file (gzip JSON) or plain JSON from bytes. Uses DecompressionStream when available. */
+	static async decode(bytes, fallbackName = 'replay') {
+		const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+		let text;
+		if (data.length > 1 && data[0] === 0x1f && data[1] === 0x8b) {
+			if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot decompress gzip files (DecompressionStream is missing)');
+			const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
+			text = await new Response(stream).text();
+		} else {
+			text = new TextDecoder().decode(data);
+		}
+		let parsed;
+		try {
+			parsed = JSON.parse(text);
+		} catch (e) {
+			throw new Error(`Not a replay file: ${e.message}`);
+		}
+		return new Replay(Json.array(parsed, 'replay'), fallbackName);
+	}
+
+	/** Replay::findActor(): by id, or by case-insensitive name (players preferred), or numeric string id. */
+	findActor(idOrName) {
+		if (typeof idOrName === 'number') return this.actors.get(idOrName) ?? null;
+		const name = String(idOrName).toLowerCase();
+		let found = null;
+		for (const actor of this.actors.values()) {
+			if (actor.name.toLowerCase() === name) {
+				if (actor.kind === 'player') return actor;
+				found ??= actor;
+			}
+		}
+		if (found === null && String(idOrName).trim() !== '' && Number.isFinite(Number(idOrName))) return this.actors.get(Math.trunc(Number(idOrName))) ?? null;
+		return found;
+	}
+
+	isHuman(actor) {
+		return actor.kind === 'player' || actor.kind === 'human';
+	}
+
+	/** Markers added with ReplayRecorder::mark(): [{tick, label, data}] */
+	getMarkers() {
+		const markers = [];
+		for (const frame of this.frames) {
+			for (const event of frame.events) {
+				if (event && event.type === 'marker') markers.push({ tick: frame.t, label: String(event.label ?? ''), data: event.data ?? {} });
+			}
+		}
+		return markers;
+	}
+
+	/** Moves of one actor as [{tick, x, y, z, yaw, pitch}] in tick order. */
+	getTrack(actorId) {
+		const track = [];
+		for (const frame of this.frames) {
+			const move = frame.move.get(actorId);
+			if (move) track.push({ tick: frame.t, x: move[0], y: move[1], z: move[2], yaw: move[3], pitch: move[4] });
+		}
+		return track;
+	}
+
+	/**
+	 * Port of Replay::toCameraPath(): turns an actor's movement into a camera path.
+	 * @param {number|string} actor id or name
+	 * @param {string|null} pathName default "<replay>_<actor name>"
+	 * @param {number} everySeconds keyframe spacing
+	 * @param {number|null} eyeHeight camera height above the feet (null = 1.62 for humans, height * 0.85 otherwise)
+	 */
+	toCameraPath(actor, pathName = null, everySeconds = 0.5, eyeHeight = null) {
+		const resolved = this.findActor(actor);
+		if (!resolved) throw new Error(`No actor "${actor}" in replay "${this.name}"`);
+		eyeHeight ??= this.isHuman(resolved) ? 1.62 : resolved.height * 0.85;
+		const step = Math.max(1, Math.trunc(phpRound(everySeconds * TICKS_PER_SECOND)));
+
+		const path = CameraPath.create(pathName ?? `${this.name}_${resolved.name}`).setInterpolation(Interpolation.CATMULL_ROM);
+		path.world = this.world;
+		path.description = `Generated from replay "${this.name}" (actor ${resolved.name})`;
+
+		let lastTick = null;
+		let last = null;
+		for (const frame of this.frames) {
+			const move = frame.move.get(resolved.id);
+			if (!move) continue;
+			const tick = frame.t;
+			last = [tick, move];
+			if (lastTick !== null && tick - lastTick < step) continue;
+			const duration = lastTick === null ? 0.0 : (tick - lastTick) / TICKS_PER_SECOND;
+			path.point(vec(move[0], move[1] + eyeHeight, move[2]), move[3], move[4], duration, 'linear');
+			lastTick = tick;
+		}
+		if (last !== null && lastTick !== null && last[0] !== lastTick) {
+			const [tick, move] = last;
+			path.point(vec(move[0], move[1] + eyeHeight, move[2]), move[3], move[4], (tick - lastTick) / TICKS_PER_SECOND, 'linear');
+		}
+		return path;
+	}
+}
+
+/** ReplayPlayer::formatTime(): "m:ss". */
+export function formatTime(seconds) {
+	const total = Math.floor(Math.max(0, seconds));
+	return `${Math.trunc(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
