@@ -3,14 +3,15 @@
  * the fluent PHP, the factory call, the /cinematic model command or a cutscene event.
  *
  * The preview runs the JavaScript ports of the model classes (modelsim.js) through the same update loop as
- * BaseModel::tick(). Entities are simulated players walking on a figure eight.
+ * BaseModel::tick(). Entities are simulated players walking on a figure eight. Client-side models are placed like
+ * the game client does: presets of "attach" with presetCamera(), "path" in its playback mode (PathPlaybackPreview).
  */
 import {
 	THREE, createViewport, createGround, textSprite, cameraFrustum, orient, applyCameraPose, polyline, helperLayer, frameBox, playerFigure, setPlayerFigureLabel, placePlayerFigure,
 } from '../scene.js';
-import { CameraMath, CameraPath, vec, phpRound } from '../cinematic.js';
+import { CameraMath, CameraPath, PlaybackMode, vec, phpRound } from '../cinematic.js';
 import { MODELS, Cutscene, findModel, parseEntityReference } from '../catalog.js';
-import { buildModel as buildModelPort, simulateModel, modelPoseAt, EYE_HEIGHT, OPEN_LENGTH } from '../modelsim.js';
+import { buildModel as buildModelPort, simulateModel, modelPoseAt, presetCamera, resolvePreset, EYE_HEIGHT, OPEN_LENGTH } from '../modelsim.js';
 import { modelToPhp, modelToFactoryPhp, modelToCommand, cleanParams } from '../codegen.js';
 import { buildForm, createField } from '../fields.js';
 import {
@@ -80,8 +81,14 @@ function entityState(ref, t) {
 	return { feet, eyes: vec(feet.x, feet.y + EYE_HEIGHT, feet.z), yaw, pitch, eyeHeight: EYE_HEIGHT };
 }
 
+/** Custom preset of the Presets page builder (config.yml keys), so attach_preset can use it. */
+const customPresets = () => {
+	const preset = store.get('presets.builder', null);
+	return preset && typeof preset === 'object' ? [preset] : [];
+};
+
 /** The simulated world seen by the model ports (modelsim.js). */
-const simWorld = { entityState, getPath: (name) => library.get('paths', name) };
+const simWorld = { entityState, getPath: (name) => library.get('paths', name), get presets() { return customPresets(); } };
 
 /** A path of the library as a CameraPath (for the cutscene duration), or null. */
 function resolvePath(name) {
@@ -253,7 +260,8 @@ function updateMarkers(p, spec) {
 		markerGroup.add(helperLayer(point), helperLayer(label));
 	}
 	if (model?.path) {
-		const points = model.path.getCurvePoints ? model.path.getCurvePoints(12) : [];
+		// where the camera goes in the model's playback mode
+		const points = model.playback ? model.playback.curvePoints(12) : model.path.getCurvePoints(12);
 		if (points.length) markerGroup.add(helperLayer(polyline(points, new THREE.LineBasicMaterial({ color: 0x7ee0a1, transparent: true, opacity: 0.5 }))));
 	}
 }
@@ -402,8 +410,19 @@ function renderNotes() {
 	const notes = [];
 	if (spec.intrinsicDuration && p.duration == null) notes.push(`Stops by itself after ${spec.intrinsicDuration} s unless you set "duration".`);
 	if ((spec.type === 'orbit' || spec.type === 'spiral') && p.revolutions != null && p.duration != null) notes.push('"duration" is applied after "revolutions" and wins.');
-	if (spec.type === 'attach') notes.push('The client moves this camera itself: the preview only approximates its presets.');
-	if (spec.type === 'path') notes.push('The preview samples the path smoothly; "keyframe" and "spline" modes send fewer, longer transitions in game.');
+	if (spec.type === 'attach') {
+		// presetCamera() lists what the Bedrock documentation leaves open for this preset
+		const preset = resolvePreset(typeof p.attach_preset === 'string' ? p.attach_preset : 'minecraft:third_person', customPresets());
+		const viewer = entityState('@self', 0);
+		const open = presetCamera(preset, viewer, { entityOffset: p.entity_offset }).notes;
+		notes.push(`The client places this camera from the ${preset.base.replace('minecraft:', '')} preset around the entity, turned by your look input${p.lock_on === true ? ' and kept on the entity (lock_on)' : ''}. Blocks do not push it closer in this flat preview.${open.length ? ` Not documented, assumed: ${open.join('; ')}.` : ''}`);
+	}
+	if (spec.type === 'path') {
+		let mode = PlaybackMode.SMOOTH;
+		try { mode = PlaybackMode.fromString(p.mode ?? 'smooth'); } catch { /* reported by the preview */ }
+		if (mode === PlaybackMode.KEYFRAME) notes.push('Keyframe mode: one eased move per keyframe, sent when the camera leaves the previous one, so the camera goes in straight lines.');
+		if (mode === PlaybackMode.SPLINE) notes.push('Spline mode: the client plays the spline in the path\'s own duration whatever "speed" is (the plugin still stops after duration / speed) and uses only the first keyframe\'s FOV. Not documented, assumed: a Catmull-Rom curve and rotations blended as sent.');
+	}
 	if (spec.type === 'target' && p.position == null) notes.push('Without "position" the camera stays where your eyes were when the model started.');
 	const box = $('#model-notes');
 	box.innerHTML = '';

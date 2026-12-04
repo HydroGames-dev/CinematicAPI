@@ -10,7 +10,7 @@ import {
 	decodeShare, outputPanel, modal, confirmDialog, libraryDialog, fmt, debounce, cssVar,
 } from '../ui.js';
 import {
-	CameraPath, Keyframe, Interpolation, CameraMath, GENERATORS, isValidName, vec, vecAdd, vecSub, phpRound, Json,
+	CameraPath, Keyframe, Interpolation, CameraMath, GENERATORS, PathPlaybackPreview, PlaybackMode, isValidName, vec, vecAdd, vecSub, phpRound, Json,
 } from '../cinematic.js';
 import { pathToPhp, pathCommands, generatorCommand } from '../codegen.js';
 import { createField, buildForm } from '../fields.js';
@@ -38,6 +38,16 @@ let playing = false;
 let addMode = false;
 let gizmoOnLookAt = false;
 const view = { frustums: true, labels: true, lookLines: true, groundY: 64, snap: false };
+/** Playback mode the preview shows (PlaybackMode): editor only, not part of the path JSON. */
+let previewMode = PlaybackMode.values.includes(store.get('editor.previewMode')) ? store.get('editor.previewMode') : PlaybackMode.SMOOTH;
+/** @type {PathPlaybackPreview|null} the path played in previewMode, rebuilt after every change */
+let playback = null;
+
+/** The path as the plugin plays it in the preview mode (what the playhead, the camera preview and the curve show). */
+function playbackPreview() {
+	if (playback === null || playback.path !== path || playback.mode !== previewMode) playback = new PathPlaybackPreview(path, previewMode);
+	return playback;
+}
 
 function demoPath() {
 	const center = vec(0, 64, 0);
@@ -237,8 +247,9 @@ function refreshScene() {
 	const accent = color('--accent', '#f5b942');
 	const accent2 = color('--accent-2', '#5ec8f2');
 
-	// curve: solid where visible, faint where hidden behind things
-	const points = path.getCurvePoints(24);
+	// curve (where the camera goes in the preview mode): solid where visible, faint where hidden behind things
+	playback = null;
+	const points = path.keyframes.length ? playbackPreview().curvePoints(24) : [];
 	if (points.length > 1) {
 		groups.curve.add(polyline(points, new THREE.LineBasicMaterial({ color: accent })));
 		const hidden = polyline(points, new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: 0.22, depthTest: false }));
@@ -326,7 +337,7 @@ function updatePlayhead() {
 		viewport.invalidate();
 		return;
 	}
-	const sample = path.sample(time);
+	const sample = playbackPreview().poseAt(time);
 	playhead.visible = !lookThrough;
 	playhead.position.set(sample.position.x, sample.position.y, sample.position.z);
 	orient(playhead, sample.rotation.yaw, sample.rotation.pitch);
@@ -1089,6 +1100,13 @@ $('#btn-play').addEventListener('click', () => (playing ? stop() : play()));
 $('#btn-start').addEventListener('click', () => { time = 0; scrub.value = '0'; updateTimeLabel(); updatePlayhead(); });
 scrub.addEventListener('input', () => { time = Number(scrub.value); updateTimeLabel(); updatePlayhead(); });
 $('#speed').addEventListener('change', (e) => { speed = Number(e.target.value); });
+$('#preview-mode').value = previewMode;
+$('#preview-mode').addEventListener('change', (e) => {
+	previewMode = PlaybackMode.fromString(e.target.value);
+	store.set('editor.previewMode', previewMode);
+	refreshScene();
+	refreshOutput();
+});
 
 // ---------------------------------------------------------------------------------------------------------------
 // Output
@@ -1096,12 +1114,12 @@ $('#speed').addEventListener('change', (e) => { speed = Number(e.target.value); 
 const output = outputPanel($('#output'), [
 	{
 		id: 'json', label: 'JSON', lang: 'json', get: () => path.toJson(), filename: () => `${path.name || 'path'}.json`,
-		note: () => notes(`Save as plugin_data/CinematicAPI/paths/${path.name}.json, then run /cinematic reload.`),
+		note: () => notes(`Save as plugin_data/CinematicAPI/paths/${path.name}.json, then run /cinematic reload. The file has no playback mode: choose it when playing (see Commands).`),
 	},
-	{ id: 'php', label: 'PHP', lang: 'php', get: () => pathToPhp(path), filename: () => `${path.name || 'path'}.php`, note: () => notes() },
+	{ id: 'php', label: 'PHP', lang: 'php', get: () => pathToPhp(path, previewMode), filename: () => `${path.name || 'path'}.php`, note: () => notes() },
 	{
-		id: 'commands', label: 'Commands', lang: 'command', get: () => ['# after saving the JSON file on the server:', ...pathCommands(path)].join('\n'),
-		note: () => notes(),
+		id: 'commands', label: 'Commands', lang: 'command', get: () => ['# after saving the JSON file on the server:', ...pathCommands(path, previewMode)].join('\n'),
+		note: () => notes(`Plays in ${previewMode} mode (the preview mode): /cinematic path play <name> [player|@s|@a] [smooth|keyframe|spline] [speed]. In a cutscene or a "path" model, set its mode.`),
 	},
 ], { title: 'Path export' });
 
@@ -1280,8 +1298,12 @@ function showHelp() {
 	];
 	modal('Path Editor help', el('div', {},
 		el('p', {}, 'Each keyframe is a camera position with a rotation (or a look-at point). ', el('strong', {}, 'Duration'), ' is the travel time from the previous keyframe, ', el('strong', {}, 'hold'), ' the time the camera stays, and the ', el('strong', {}, 'ease'), ' shapes the arrival. Minecraft directions: yaw 0 = south (+Z), 90 = west, 180 = north (−Z), 270 = east; pitch 90 looks down.'),
+		el('p', {}, el('strong', {}, 'Preview mode'), ' (next to Repeat) plays the path the way the plugin does in that playback mode: ', el('strong', {}, 'Smooth'), ' follows the curve tick by tick; ',
+			el('strong', {}, 'Keyframe'), ' sends one eased move per keyframe, so the camera goes in straight lines (cuts for a cuts path) and, without a hold, can leave a keyframe up to one tick before reaching it; ',
+			el('strong', {}, 'Spline'), ' hands the client a spline through the keyframes (the client ignores the playback speed and the FOV after the first keyframe). The mode is not saved in the path: choose it when you play (Export → Commands).'),
 		el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Key'), el('th', {}, 'Action'))),
 			el('tbody', {}, rows.map(([k, a]) => el('tr', {}, el('td', {}, el('kbd', {}, k)), el('td', {}, a)))))),
+		el('p', { class: 'muted small' }, 'Not documented, so assumed in spline mode: the curve is Catmull-Rom (the plugin sends no curve type, so straight-line paths curve too) and rotations blend between the values sent (a turn past north, yaw ±180, goes the long way round).'),
 		el('p', { class: 'muted small' }, 'Your work is saved automatically in this browser. The camera preview treats the FOV as vertical; the game may frame slightly differently on very wide screens.')));
 }
 

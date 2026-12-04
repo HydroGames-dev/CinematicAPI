@@ -5,7 +5,7 @@
  * Events are kept as {id, time, type, data} where data holds the event fields as edited; Cutscene.toArray()
  * normalizes them exactly like the plugin's loader (and reports the same errors).
  */
-import { CameraPath, Colors, Ease, Json, CameraMath, isValidName, phpRound, vec } from '../cinematic.js';
+import { CameraPath, Colors, Ease, Json, CameraMath, PathPlaybackPreview, isValidName, phpRound, vec } from '../cinematic.js';
 import { Cutscene, EVENT_TYPES, EVENT_TRACKS, HUD_ELEMENTS, MODELS, PLACEHOLDERS, findModel, defaultEventData, eventResizer, setEventLength } from '../catalog.js';
 import { cutsceneToPhp, cleanParams } from '../codegen.js';
 import { cutsceneCamera, previewViewerFeet } from '../cutscenesim.js';
@@ -968,7 +968,7 @@ function cameraDescription(event, t) {
 			const done = age >= length;
 			let where = '';
 			try {
-				const sample = path.sample(Math.min(age * speed, path.getDuration()));
+				const sample = new PathPlaybackPreview(path, d.mode ?? 'smooth', { speed }).poseAt(age);
 				where = `camera at ${fmt(sample.position.x, 1)} ${fmt(sample.position.y, 1)} ${fmt(sample.position.z, 1)}, yaw ${fmt(CameraMath.wrapDegrees(sample.rotation.yaw), 0)} pitch ${fmt(sample.rotation.pitch, 0)}`;
 			} catch { /* empty path */ }
 			return { title: `〰 Path · ${name} · ${d.mode ?? 'smooth'}${speed !== 1 ? ` · ${speed}×` : ''}`, sub: done && !path.loop ? 'Finished: the last frame stays until the next camera event.' : where, progress: length > 0 ? Math.min(1, (age % (path.loop ? length : Infinity)) / length) : null };
@@ -1109,7 +1109,7 @@ function cameraTrack() {
 	if (track.key !== key) {
 		track = {
 			key,
-			value: cutsceneCamera(events, { viewer: { feet, yaw: 0, pitch: 0 }, duration: total, resolvePath, getPathData: (name) => library.get('paths', name) }),
+			value: cutsceneCamera(events, { viewer: { feet, yaw: 0, pitch: 0 }, duration: total, resolvePath, getPathData: (name) => library.get('paths', name), presets: [store.get('presets.builder', null)].filter((p) => p && typeof p === 'object') }),
 		};
 	}
 	return track.value;
@@ -1262,7 +1262,7 @@ function renderPreviewSettings() {
 		renderScreen();
 	});
 	box.append(field.element, el('p', { class: 'muted small' },
-		'The game screen shows the camera in a flat world: you in blue, other players the models follow in orange, gold blocks where the camera looks. Player presets (third person, follow orbit...) are placed by the client in game, so they are approximated.'));
+		'The game screen shows the camera in a flat world: you in blue, other players the models follow in orange, gold blocks where the camera looks. Player presets (third person, follow orbit, boom...) are placed the way the client places them and paths play in their playback mode; what the Bedrock documentation leaves open (such as the third-person distance) is noted on the screen when used. Blocks do not push the camera closer in this flat world.'));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

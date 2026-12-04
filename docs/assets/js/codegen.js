@@ -200,11 +200,13 @@ export function pathExpression(path, c, indent = '\t') {
 	return chain(`${c.use('cinematic\\path\\CameraPath')}::create(${phpString(path.name)})`, calls, indent);
 }
 
-/** Complete PHP snippet creating, registering and playing a path. */
-export function pathToPhp(path) {
+/** Complete PHP snippet creating, registering and playing a path, in a playback mode (paths do not store one). */
+export function pathToPhp(path, mode = PlaybackMode.SMOOTH) {
 	const c = new PhpContext();
 	const expr = pathExpression(path, c);
 	c.use('cinematic\\Cinematic');
+	mode = PlaybackMode.fromString(mode);
+	const modeArg = mode === PlaybackMode.SMOOTH ? '' : `, ${c.use('cinematic\\path\\PlaybackMode')}::${mode.toUpperCase()}`;
 	const body = `$path = ${expr};
 
 // make it available by name (/cinematic path play ${path.name}, cutscenes...)
@@ -212,17 +214,18 @@ Cinematic::paths()->register($path);
 // or write it to plugin_data/CinematicAPI/paths/${path.name}.json:
 // Cinematic::paths()->save($path);
 
-// play it for a player
-Cinematic::camera($player)->playPath($path);`;
+// play it for a player${modeArg ? ` (${mode} mode: the mode is chosen when playing, the path does not store it)` : ''}
+Cinematic::camera($player)->playPath($path${modeArg});`;
 	return snippet(c, body);
 }
 
-/** In-game commands for a path. */
-export function pathCommands(path) {
+/** In-game commands for a path; `mode` = the playback mode to play it in (the path does not store one). */
+export function pathCommands(path, mode = PlaybackMode.SMOOTH) {
+	mode = PlaybackMode.fromString(mode);
 	return [
 		`/cinematic reload`,
-		`/cinematic path play ${path.name}`,
-		`/cinematic path play ${path.name} @a smooth 1`,
+		mode === PlaybackMode.SMOOTH ? `/cinematic path play ${path.name}` : `/cinematic path play ${path.name} @s ${mode}`,
+		`/cinematic path play ${path.name} @a ${mode} 1`,
 		`/cinematic path info ${path.name}`,
 		`/cinematic editor ${path.name}`,
 	];
