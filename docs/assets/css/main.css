@@ -689,6 +689,7 @@ details.disclosure > .disclosure-body { padding: 0 0.75rem 0.75rem; }
 	body.app { height: auto; overflow: visible; }
 	.app-body { display: flex !important; flex-direction: column; }
 	.app-body > .panel { border-width: 0 0 1px 0 !important; }
+	.app-body > .panel-center { order: -1; } /* the preview comes first */
 	.app-body .viewport { min-height: 55vh; }
 }
 

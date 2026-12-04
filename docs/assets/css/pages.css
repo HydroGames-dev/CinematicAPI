@@ -91,10 +91,6 @@
 @media (max-width: 1280px) {
 	.editor-layout { grid-template-columns: 260px minmax(0, 1fr) 340px; }
 }
-/* stacked layout (phones, tablets): the 3D view comes first */
-@media (max-width: 1000px) {
-	.editor-layout > .panel-center { order: -1; }
-}
 
 /* ------------------------------------------------------------------------------------------------------------
  * Easing

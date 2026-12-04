@@ -835,7 +835,7 @@ function cameraDescription(event, t) {
 			const path = eventPath(event);
 			const speed = Math.max(0.01, num(d.speed, 1));
 			const name = typeof d.path === 'object' && d.path ? `${d.path.name ?? 'embedded'} (embedded)` : d.path || '(no name)';
-			if (!path) return { title: `〰 Path · ${name}`, sub: `${d.mode ?? 'smooth'} · ${speed}× · not in your library: no preview` };
+			if (!path) return { title: `〰 Path · ${name}`, sub: `${d.mode ?? 'smooth'} · ${speed}×` };
 			const length = path.getDuration() / speed;
 			const done = age >= length;
 			let where = '';
@@ -992,14 +992,16 @@ window.addEventListener('storage', () => { pathCache.clear(); track = { key: nul
 function createScreenView(three) {
 	const { THREE, textSprite, playerFigure, placePlayerFigure, setPlayerFigureLabel, applyCameraPose } = three;
 	const host = $('#screen-world');
+	const canvas = document.createElement('canvas');
 	let renderer;
 	try {
-		renderer = new THREE.WebGLRenderer({ antialias: true });
+		const context = canvas.getContext('webgl2', { antialias: true });
+		if (!context) return null;
+		renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true });
 	} catch {
 		return null;
 	}
 	renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-	const canvas = renderer.domElement;
 	canvas.className = 'screen-3d';
 	canvas.setAttribute('aria-hidden', 'true');
 	host.prepend(canvas);
@@ -1095,6 +1097,11 @@ function createScreenView(three) {
 				placePlayerFigure(others.get(ref), cam.entityAt(ref, t), pose.position);
 			}
 			for (const [ref, figure] of others) figure.visible = cam.others.includes(ref);
+			// name tags only up close, where the small screen can show them
+			for (const figure of [viewer, ...others.values()]) {
+				const p = figure.position;
+				figure.userData.tag.visible = Math.hypot(p.x - pose.position.x, p.y + 2 - pose.position.y, p.z - pose.position.z) < 9;
+			}
 
 			ground.position.set(Math.round(pose.position.x), me.feet.y, Math.round(pose.position.z));
 			for (const sprite of compass) {
@@ -1286,7 +1293,7 @@ function showHelp() {
 	];
 	modal('Cutscene Builder help', el('div', { class: 'stack' },
 		el('p', {}, 'Events start at their time and run side by side. The cutscene ends after its last event (or at the length set in the settings); then the camera, HUD and player are restored.'),
-		el('p', {}, 'The screen above the timeline simulates what the viewer sees at the playhead: camera status, fades, titles, chat, shakes, FOV and HUD. Paths are only known when they are in this browser\'s library (save them in the Path Editor).'),
+		el('p', {}, 'The screen above the timeline simulates what the viewer sees at the playhead: the camera in a flat preview world (choose where the player stands under "Preview world"), fades, titles, chat, shakes, FOV and HUD. Paths are only known when they are in this browser\'s library (save them in the Path Editor).'),
 		el('table', { class: 'table' }, el('tbody', {}, rows.map(([k, v]) => el('tr', {}, el('td', {}, el('kbd', {}, k)), el('td', {}, v)))))));
 }
 

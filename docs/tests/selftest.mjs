@@ -16,6 +16,7 @@ import {
 } from '../assets/js/cinematic.js';
 import { Cutscene, MODELS, HUD_ELEMENTS, findModel } from '../assets/js/catalog.js';
 import { buildModel, simulateModel, modelPoseAt, EYE_HEIGHT } from '../assets/js/modelsim.js';
+import { cutsceneCamera, previewViewerFeet } from '../assets/js/cutscenesim.js';
 import { pathToPhp, cutsceneToPhp, modelToPhp, modelToCommand, phpString } from '../assets/js/codegen.js';
 import { sha256 } from '../assets/js/phar.js';
 import { pluginYml, mainPhp, validate as validatePlugin } from '../assets/js/plugingen.js';
@@ -345,6 +346,36 @@ ok(HUD_ELEMENTS.join(',') === 'paper_doll,armor,tooltips,touch_controls,crosshai
 	near(Cutscene.eventDuration({ type: 'model', data: { model: 'dolly', params: { from: [0, 64, 0], to: [5, 64, 0] } } }), 5, 'cutscene: dolly between points counts 5 s');
 	near(Cutscene.eventDuration({ type: 'model', data: { model: 'dolly', params: { from: [0, 64, 0], to: [5, 64, 0], look_at: '@self' } } }), 0, 'cutscene: dolly looking at @self counts 0 s');
 	near(Cutscene.eventDuration({ type: 'model', data: { model: 'spiral', params: { center: [0, 64, 0] } } }), 10, 'cutscene: spiral around a point counts 10 s');
+}
+
+// --- Cutscene camera (cutscenesim.js: the Cutscene Builder's game screen) -------------------------------------------
+{
+	const c = new Cutscene('camera_test');
+	c.add(1, 'camera', { preset: 'minecraft:free', position: [10, 70, 0], lookAt: [0, 70, 0] });
+	c.add(2, 'camera', { preset: 'minecraft:free', position: [0, 70, 10], rotation: { yaw: 180, pitch: 0 }, ease: 'linear', easeTime: 2 });
+	c.add(5, 'model', { model: 'dolly', params: { from: [0, 80, 0], to: [10, 80, 0], duration: 1 } });
+	c.add(7, 'clear', {});
+	c.add(8, 'teleport', { position: [100, 64, 100], yaw: 90 });
+	c.add(9, 'camera', { preset: 'minecraft:third_person_front' });
+	const events = c.getEvents();
+	const cam = cutsceneCamera(events, { viewer: { feet: vec(0, 64, 0), yaw: 0, pitch: 0 }, duration: 10 });
+	const at = (t) => cam.poseAt(t);
+	ok(at(0.5).firstPerson && Math.abs(at(0.5).position.y - (64 + EYE_HEIGHT)) < 1e-9, 'cutscene camera: player view before the first camera event');
+	nearVec(at(1.5).position, vec(10, 70, 0), 'cutscene camera: a cut jumps to the shot');
+	near(at(1.5).rotation.yaw, 90, 'cutscene camera: lookAt from the east faces west (yaw 90)');
+	nearVec(at(3).position, vec(5, 70, 5), 'cutscene camera: a linear ease is halfway after half its time');
+	nearVec(at(4.5).position, vec(0, 70, 10), 'cutscene camera: the ease ends on the shot');
+	nearVec(at(6.5).position, vec(10, 80, 0), 'cutscene camera: a finished model keeps its last shot (clear_on_finish is off in cutscenes)');
+	ok(!at(6.5).firstPerson, 'cutscene camera: no view reset when a model ends');
+	ok(at(7.5).firstPerson, 'cutscene camera: "clear" gives the view back');
+	nearVec(at(8.5).position, vec(100, 64 + EYE_HEIGHT, 100), 'cutscene camera: teleports move the player view');
+	near(at(8.5).rotation.yaw, 90, 'cutscene camera: teleport yaw');
+	const front = at(9.5);
+	ok(front.position.x < 100 - 3 && !front.firstPerson, 'cutscene camera: third_person_front sits in front of the player (west, yaw 90)');
+	near(front.rotation.yaw, -90, 'cutscene camera: third_person_front looks back at the player', 1e-6);
+	ok(at(10).firstPerson, 'cutscene camera: player view after the end');
+	nearVec(previewViewerFeet(events), vec(0, 68, 0), 'preview: the player stands below the first point the camera looks at');
+	nearVec(previewViewerFeet([{ time: 0, type: 'teleport', data: { position: [5, 70, 5] } }, ...events]), vec(5, 70, 5), 'preview: a teleport at the start places the player');
 }
 
 // --- Plugin generator -----------------------------------------------------------------------------------------------

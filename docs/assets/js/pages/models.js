@@ -208,6 +208,7 @@ function rebuild({ keepTime = false } = {}) {
 		errorEl.textContent = `Preview unavailable: ${e.message}`;
 	}
 	if (!keepTime) time = 0;
+	updatePip();
 	updateTrails();
 	updateMarkers(p, spec);
 	updateTimeline();
@@ -472,16 +473,20 @@ function setLook(on) {
 	$('#btn-look').setAttribute('aria-pressed', String(on));
 	$('#btn-look').classList.toggle('active', on);
 	viewport.setViewCamera(on ? pipCamera : null);
-	viewport.setPip(pipOn && !on);
-	pipEl.hidden = !pipOn || on;
+	updatePip();
 	renderPose();
+}
+/** The camera inset shows only when there is a camera to show. */
+function updatePip() {
+	const show = pipOn && !lookThrough && sim !== null;
+	viewport.setPip(show);
+	pipEl.hidden = !show;
 }
 function setPip(on) {
 	pipOn = on;
 	$('#btn-pip').setAttribute('aria-pressed', String(on));
 	$('#btn-pip').classList.toggle('active', on);
-	viewport.setPip(on && !lookThrough);
-	pipEl.hidden = !on || lookThrough;
+	updatePip();
 	renderPose();
 }
 $('#btn-look').addEventListener('click', () => setLook(!lookThrough));
