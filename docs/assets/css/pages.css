@@ -64,6 +64,10 @@
 .editor-layout .panel-right { border-left-width: 1px; }
 .panel-center { background: var(--viewport-bg); }
 #kf-list { max-height: 40vh; overflow: auto; border-bottom: 1px solid var(--border); }
+/* the five keyframe buttons stay on the heading's line in the narrower (≤1280px) left column */
+.editor-layout .panel-left .panel-head { gap: 0.25rem; }
+.editor-layout .panel-left .panel-head .toolbar { flex-wrap: nowrap; gap: 0; }
+.editor-layout .panel-left .panel-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #kf-list .empty-state { list-style: none; }
 #kf-list li.drop-target { box-shadow: 0 -2px 0 var(--accent); }
 .tool-row { display: grid; grid-template-columns: 1fr 5em auto auto; align-items: center; gap: 0.4rem; margin-bottom: 0.6rem; }
@@ -72,10 +76,24 @@
 .inspector-actions { margin: 0.25rem 0 0.5rem; }
 .ref-list { padding: 0 0 0.5rem; }
 .ref-list .item { cursor: default; }
+/* marker name above its coordinates, so neither squeezes the other (full text in the tooltip) */
+.ref-list .ref-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ref-list .ref-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scrubber .hold { position: absolute; top: 3px; height: 6px; background: color-mix(in srgb, var(--accent-2) 40%, transparent); border-radius: 2px; }
 #path-stats { white-space: nowrap; }
+/* viewport buttons: one bar that wraps on narrow screens instead of overlapping */
+.viewport-overlay.top-bar { top: 0.5rem; left: 0.5rem; right: 0.5rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.35rem; }
+.viewport-overlay.top-bar > .overlay-group { display: flex; flex-wrap: wrap; gap: 0.35rem; pointer-events: none; }
+.viewport-overlay.top-bar > .overlay-group-end { margin-left: auto; }
+.overlay-group > * { pointer-events: auto; }
+/* the hint never runs under the camera preview (same width rule as .pip-frame) */
+#viewport.pip-visible .hint-bar { max-width: calc(100% - clamp(160px, 30%, 360px) - 1.75rem); }
 @media (max-width: 1280px) {
 	.editor-layout { grid-template-columns: 260px minmax(0, 1fr) 340px; }
+}
+/* stacked layout (phones, tablets): the 3D view comes first */
+@media (max-width: 1000px) {
+	.editor-layout > .panel-center { order: -1; }
 }
 
 /* ------------------------------------------------------------------------------------------------------------
@@ -106,7 +124,10 @@
  */
 .builder-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
 .builder-layout > .card:last-child { position: sticky; top: calc(var(--header-h) + 1rem); }
-@media (max-width: 900px) { .builder-layout { grid-template-columns: 1fr; } .builder-layout > .card:last-child { position: static; } }
+@media (max-width: 900px) { .builder-layout { grid-template-columns: minmax(0, 1fr); } .builder-layout > .card:last-child { position: static; } }
+/* the name and PHP columns do not wrap: on phones, scroll the table instead of squeezing the text to a word per line */
+#vanilla-table td:last-child, #extra-table td:last-child { min-width: 15rem; }
+#extra-table td:nth-child(4) { min-width: 9rem; }
 
 /* ------------------------------------------------------------------------------------------------------------
  * Command builder
@@ -119,7 +140,8 @@
 .command-meta { margin-bottom: 0.5rem; }
 .command-main .form-grid { margin-top: 1rem; }
 .table-wrap td code { white-space: nowrap; word-break: normal; }
-@media (max-width: 860px) { .commands-layout { grid-template-columns: 1fr; } .command-nav { position: static; max-height: 300px; } }
+#perm-table td:last-child, #all-table td:last-child { min-width: 14rem; }
+@media (max-width: 860px) { .commands-layout { grid-template-columns: minmax(0, 1fr); } .command-nav { position: static; max-height: 300px; } }
 
 /* ------------------------------------------------------------------------------------------------------------
  * Wiki
@@ -137,6 +159,7 @@
 	text-decoration: none;
 	font-size: 0.9rem;
 	border-left: 2px solid transparent;
+	overflow-wrap: anywhere; /* long headings such as "(cinematic.command.replay.watch)" */
 }
 .wiki-nav a:hover, .wiki-toc a:hover, .wiki-results a:hover { background: var(--surface-2); color: var(--text); }
 .wiki-nav a.active { color: var(--text); background: color-mix(in srgb, var(--accent) 12%, transparent); border-left-color: var(--accent); font-weight: 600; }
@@ -167,6 +190,8 @@
 .md .table-wrap { margin: 1rem 0; }
 .md img { max-width: 100%; border-radius: var(--radius-sm); }
 .md hr { margin: 2rem 0; }
+/* phones: code cells do not wrap, so let wide tables scroll sideways instead of squeezing the text columns to a word per line */
+@media (max-width: 700px) { .md .table-wrap td:not(:first-child) { min-width: 8rem; } }
 @media (max-width: 1200px) { .wiki-layout { grid-template-columns: 240px minmax(0, 1fr); } .wiki-toc { display: none; } }
 @media (max-width: 800px) {
 	.wiki-layout { grid-template-columns: 1fr; gap: 0; }
@@ -328,6 +353,7 @@ details.disclosure.inline > .disclosure-body { padding-top: 0.25rem; }
 #actor-list { max-height: 38vh; overflow: auto; border-bottom: 1px solid var(--border); }
 #actor-list .item .meta { font-size: 0.72rem; }
 #actor-list .item.absent { opacity: 0.55; }
+#replay-stats { min-width: 0; overflow-wrap: anywhere; } /* long replay and world names */
 .event-list { list-style: none; margin: 0 0 1rem; padding: 0; max-height: 34vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .event-list li { border-bottom: 1px solid var(--border); }
 .event-list li:last-child { border-bottom: none; }
@@ -339,17 +365,21 @@ details.disclosure.inline > .disclosure-body { padding-top: 0.25rem; }
 .event-list .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event-list .empty-state { padding: 0.8rem; }
 .marker-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.marker-list button { width: 100%; display: flex; gap: 0.5rem; padding: 0.25rem 0.4rem; background: none; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text); text-align: left; cursor: pointer; font-size: 0.84rem; }
+.marker-list button { width: 100%; display: flex; gap: 0.5rem; padding: 0.25rem 0.4rem; background: none; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text); text-align: left; cursor: pointer; font-size: 0.84rem; overflow-wrap: anywhere; }
 .marker-list button:hover { background: var(--surface-2); }
-.marker-list .t { font-family: var(--mono); color: var(--warning); font-size: 0.76rem; min-width: 3.6em; }
+.marker-list .t { font-family: var(--mono); color: var(--warning); font-size: 0.76rem; min-width: 3.6em; flex: none; white-space: nowrap; }
 .info-table { width: 100%; font-size: 0.84rem; border-collapse: collapse; }
 .info-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 0.2rem 0.6rem 0.2rem 0; vertical-align: top; white-space: nowrap; }
 .info-table td { padding: 0.2rem 0; word-break: break-word; }
 .replay-chat { position: absolute; left: 0.75rem; bottom: 3rem; width: min(26rem, 60%); display: flex; flex-direction: column; gap: 2px; pointer-events: none; z-index: 2; }
-.replay-chat > div { background: rgba(0, 0, 0, 0.55); color: #fff; padding: 0.15rem 0.5rem; font-size: 0.84rem; border-radius: 3px; }
-.replay-tip { position: absolute; left: 50%; top: 3.4rem; transform: translateX(-50%); max-width: 80%; text-align: center; color: #ffd75e; font-weight: 600; pointer-events: none; z-index: 2; font-size: 1rem; background: rgba(0, 0, 0, 0.55); padding: 0.2rem 0.75rem; border-radius: 4px; }
+.replay-chat > div { background: rgba(0, 0, 0, 0.55); color: #fff; padding: 0.15rem 0.5rem; font-size: 0.84rem; border-radius: 3px; overflow-wrap: anywhere; }
+.replay-tip { position: absolute; left: 50%; top: 3.4rem; transform: translateX(-50%); max-width: 80%; overflow-wrap: anywhere; text-align: center; color: #ffd75e; font-weight: 600; pointer-events: none; z-index: 2; font-size: 1rem; background: rgba(0, 0, 0, 0.55); padding: 0.2rem 0.75rem; border-radius: 4px; }
 .replay-tip:empty { display: none; }
-.viewport.drop-hover::after { content: "Drop the .replay file"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent) 20%, transparent); border: 3px dashed var(--accent); font-weight: 700; z-index: 5; }
+/* the whole page takes a dropped file (#main gets .drop-hover); the 3D view says so */
+#main.drop-hover:has(.replay-layout) { outline: none !important; }
+#main.drop-hover .replay-layout .viewport::after { content: "Drop the .replay file"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent) 20%, transparent); border: 3px dashed var(--accent); font-weight: 700; z-index: 5; }
+#main.drop-hover .replay-layout .viewport-message { visibility: hidden; }
+#actor-list .empty-state { padding: 0.75rem 0.5rem; text-align: left; font-size: 0.84rem; }
 
 /* ------------------------------------------------------------------------------------------------------------
  * Plugin generator
@@ -379,6 +409,7 @@ details.disclosure.inline > .disclosure-body { padding-top: 0.25rem; }
 .trigger-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; }
 .trigger-head .trigger-title { font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .trigger-card .form-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.trigger-card .field-help, .trigger-card .check { overflow-wrap: anywhere; } /* permission names grow with the plugin name */
 .input-prefix { display: flex; align-items: stretch; }
 .input-prefix > span { display: grid; place-items: center; padding: 0 0.5rem; border: 1px solid var(--border); border-right: none; border-radius: var(--radius-sm) 0 0 var(--radius-sm); background: var(--surface-3); font-family: var(--mono); color: var(--muted); }
 .input-prefix > input { border-top-left-radius: 0; border-bottom-left-radius: 0; flex: 1; min-width: 0; }
@@ -386,6 +417,7 @@ details.disclosure.inline > .disclosure-body { padding-top: 0.25rem; }
 .plugin-problems li { padding: 0.4rem 0.6rem; border-radius: var(--radius-sm); border-left: 3px solid var(--warning); background: color-mix(in srgb, var(--warning) 8%, transparent); }
 .plugin-problems li.error { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
 .download-row { margin-bottom: 0.4rem; }
+.download-row .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; } /* "Download <long plugin name>.phar" wraps on phones */
 .file-list { list-style: none; margin: 0 0 0.75rem; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .file-list button { display: flex; width: 100%; gap: 0.5rem; align-items: baseline; padding: 0.3rem 0.5rem; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: 0.84rem; text-align: left; cursor: pointer; }
 .file-list button:hover { background: var(--surface-2); }

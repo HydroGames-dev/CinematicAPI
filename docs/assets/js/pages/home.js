@@ -90,11 +90,15 @@ function draw(now) {
 	// world x -> right, world z -> down (north = -Z is up)
 	const px = (p) => [width / 2 + p.x * scale, height / 2 + p.z * scale];
 
-	// grid
+	// grid (one line per block, over the whole canvas: it is rarely square)
 	ctx.strokeStyle = cssVar('--grid-minor');
 	ctx.lineWidth = 1;
-	for (let i = -15; i <= 15; i++) {
+	const columns = Math.ceil(width / 2 / scale);
+	const rows = Math.ceil(height / 2 / scale);
+	for (let i = -columns; i <= columns; i++) {
 		ctx.beginPath(); ctx.moveTo(width / 2 + i * scale, 0); ctx.lineTo(width / 2 + i * scale, height); ctx.stroke();
+	}
+	for (let i = -rows; i <= rows; i++) {
 		ctx.beginPath(); ctx.moveTo(0, height / 2 + i * scale); ctx.lineTo(width, height / 2 + i * scale); ctx.stroke();
 	}
 	ctx.fillStyle = cssVar('--muted');
@@ -150,4 +154,6 @@ function draw(now) {
 }
 requestAnimationFrame(draw);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) start = performance.now(); });
+// with reduced motion the still frame is only drawn on demand
 window.addEventListener('themechange', () => { if (reduceMotion) requestAnimationFrame(draw); });
+window.addEventListener('resize', () => { if (reduceMotion) requestAnimationFrame(draw); });

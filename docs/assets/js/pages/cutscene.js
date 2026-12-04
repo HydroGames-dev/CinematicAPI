@@ -5,9 +5,10 @@
  * Events are kept as {id, time, type, data} where data holds the event fields as edited; Cutscene.toArray()
  * normalizes them exactly like the plugin's loader (and reports the same errors).
  */
-import { CameraPath, Colors, Ease, Json, CameraMath, isValidName, phpRound } from '../cinematic.js';
+import { CameraPath, Colors, Ease, Json, CameraMath, isValidName, phpRound, vec } from '../cinematic.js';
 import { Cutscene, EVENT_TYPES, EVENT_TRACKS, HUD_ELEMENTS, MODELS, PLACEHOLDERS, findModel, defaultEventData } from '../catalog.js';
 import { cutsceneToPhp, cleanParams } from '../codegen.js';
+import { cutsceneCamera, previewViewerFeet } from '../cutscenesim.js';
 import { buildForm, createField } from '../fields.js';
 import {
 	initPage, el, $, $$, clock, fmt, store, library, debounce, toast, outputPanel, libraryDialog, modal, confirmDialog,
@@ -223,7 +224,7 @@ function renderGantt() {
 	// ruler
 	const ruler = $('#gantt-ruler');
 	ruler.innerHTML = '';
-	const step = pps >= 140 ? 0.25 : pps >= 70 ? 0.5 : pps >= 35 ? 1 : 2;
+	const step = pps >= 140 ? 0.25 : pps >= 70 ? 0.5 : 1;
 	const labelEvery = pps >= 140 ? 1 : pps >= 70 ? 1 : pps >= 35 ? 2 : 5;
 	for (let i = 0; i * step <= span + 1e-9; i++) {
 		const t = i * step;
@@ -253,7 +254,10 @@ function renderGantt() {
 		row.addEventListener('pointerdown', (e) => {
 			if (e.target !== row) return;
 			setTime(xToTime(e.offsetX));
-			selectEvent(null);
+			if (selectedId === null) return;
+			// deselect without rebuilding the rows, so a double-click on the same spot still reaches this row
+			$$('.gantt-event.selected').forEach((b) => { b.classList.remove('selected'); b.setAttribute('aria-pressed', 'false'); });
+			selectEvent(null, { keepGantt: true });
 		});
 		row.addEventListener('dblclick', (e) => {
 			if (e.target !== row) return;
@@ -713,8 +717,22 @@ function screenState(t) {
 	};
 	const shakes = [];
 	const actionbars = [];
-	if (cutscene.settings.skippable && cutscene.settings.skipHint !== null) {
-		for (let h = 0; h <= now + 1e-9; h += 2) actionbars.push({ time: h, text: cutscene.settings.skipHint, hint: true });
+	const hint = cutscene.settings.skippable ? cutscene.settings.skipHint : null;
+	if (hint) {
+		// CutscenePlayer: the hint at the start, then every 2 s; an action bar event holds it back for 3 s
+		const held = events.filter((e) => e.type === 'actionbar').map((e) => e.time);
+		let timer = 0;
+		let next = 0;
+		actionbars.push({ time: 0, text: hint, hint: true });
+		for (let tick = 1; tick * 0.05 <= now + 1e-9; tick++) {
+			const elapsed = tick * 0.05;
+			for (; next < held.length && held[next] <= elapsed + 1e-9; next++) timer = Math.min(timer, 2 - 3);
+			timer += 0.05;
+			if (timer >= 2 - 1e-9) {
+				timer = 0;
+				actionbars.push({ time: elapsed, text: hint, hint: true });
+			}
+		}
 	}
 	for (const event of events) {
 		const d = event.data;
@@ -778,7 +796,8 @@ function screenState(t) {
 	}
 	state.fov = fovAt(now);
 	state.hud = hidden;
-	state.actionbar = actionbars.filter((a) => a.time <= now).pop() ?? null;
+	// latest first; at the same time the event comes after the hint
+	state.actionbar = actionbars.filter((a) => a.time <= now).sort((a, b) => a.time - b.time || (a.hint ? -1 : 0) - (b.hint ? -1 : 0)).pop() ?? null;
 	return state;
 }
 
@@ -830,26 +849,45 @@ function renderScreen() {
 	const t = time;
 	const s = screenState(t);
 	const world = $('#screen-world');
+	const now = Math.min(t, duration());
+	let pose = null;
+	if (view3d) {
+		const cam = cameraTrack();
+		if (s.ended) {
+			// the view is given back; with "teleport back" the player is where they started
+			const me = cam.entityAt('@self', cutscene.settings.restorePosition ? -1 : now);
+			pose = { position: me.eyes, rotation: { yaw: me.yaw, pitch: me.pitch }, fov: null, note: null };
+		} else {
+			pose = cam.poseAt(now);
+		}
+		view3d.render(cam, pose, s.ended ? PLAYER_FOV : pose.fov ?? s.fov, s.ended && cutscene.settings.restorePosition ? -1 : now);
+	}
+	// without the 3D view, the drawn backdrop zooms for the FOV
 	const zoom = Math.tan((PLAYER_FOV / 2) * (Math.PI / 180)) / Math.tan((Math.max(1, Math.min(170, s.fov)) / 2) * (Math.PI / 180));
-	let transform = `scale(${Math.max(0.4, Math.min(6, zoom))})`;
+	let transform = view3d ? '' : `scale(${Math.max(0.4, Math.min(6, zoom))})`;
 	const amount = s.ended ? { rotational: 0, positional: 0 } : s.shake;
 	if (amount.rotational > 0) transform += ` rotate(${(Math.sin(t * 31) * 0.6 + Math.sin(t * 17.3) * 0.4) * amount.rotational * 2.2}deg)`;
 	if (amount.positional > 0) transform += ` translate(${(Math.sin(t * 29) * 0.5 + Math.sin(t * 13.7) * 0.5) * amount.positional * 1.6}%, ${Math.cos(t * 23.1) * amount.positional * 1.2}%)`;
-	world.style.transform = transform;
+	world.style.transform = transform || 'none';
 
 	// HUD (restored when the cutscene ends)
 	for (const element of $$('[data-hud]', $('#screen-hud'))) element.hidden = !s.ended && s.hud.has(element.dataset.hud);
 
 	// camera
 	const camera = $('#screen-camera');
-	const description = cameraDescription(s.camera, Math.min(t, duration()));
+	const description = cameraDescription(s.camera, now);
 	camera.innerHTML = '';
-	camera.append(el('div', {}, description.title), description.sub ? el('div', { class: 'sub' }, description.sub) : null,
-		description.progress != null ? el('div', { class: 'bar' }, el('span', { style: { width: `${Math.round(description.progress * 100)}%` } })) : null);
+	camera.append(...[
+		el('div', {}, description.title),
+		description.sub ? el('div', { class: 'sub' }, description.sub) : null,
+		pose?.note ? el('div', { class: 'sub note' }, pose.note) : null,
+		description.progress != null ? el('div', { class: 'bar' }, el('span', { style: { width: `${Math.round(description.progress * 100)}%` } })) : null,
+	].filter(Boolean));
 	camera.hidden = s.ended;
 	const fov = $('#screen-fov');
-	fov.hidden = s.ended || !s.fovChanged;
-	fov.textContent = `FOV ${fmt(s.fov, 1)}°`;
+	const shownFov = pose?.fov ?? s.fov;
+	fov.hidden = s.ended || (!s.fovChanged && pose?.fov == null);
+	fov.textContent = `FOV ${fmt(shownFov, 1)}°`;
 
 	// fade
 	const fade = $('#screen-fade');
@@ -858,13 +896,17 @@ function renderScreen() {
 		let rgb = [0, 0, 0];
 		try { rgb = Colors.parse(d.color ?? '#000000'); } catch { /* invalid colour */ }
 		fade.style.background = Colors.toHex(rgb);
-		fade.style.opacity = String(ramp(Math.min(t, duration()) - s.fade.time, num(d.fadeIn, 0.5), num(d.stay, 0.5), num(d.fadeOut, 0.5)));
+		const opacity = ramp(now - s.fade.time, num(d.fadeIn, 0.5), num(d.stay, 0.5), num(d.fadeOut, 0.5));
+		fade.style.opacity = String(opacity);
+		// say why the screen is a flat colour
+		const light = rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 > 140;
+		fade.replaceChildren(opacity > 0.8 ? el('span', { class: 'screen-fade-note', style: { color: light ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.55)' } }, `Screen faded to ${Colors.toHex(rgb)}`) : '');
 	} else {
 		fade.style.opacity = '0';
+		fade.replaceChildren();
 	}
 
 	// texts
-	const now = Math.min(t, duration());
 	const titleBox = $('#screen-title');
 	if (s.title && !s.ended) {
 		const d = s.title.data;
@@ -878,7 +920,8 @@ function renderScreen() {
 		const age = entry ? now - entry.time : Infinity;
 		const visible = !s.ended && entry && age < 3 && text;
 		box.style.opacity = visible ? String(age > 2.5 ? (3 - age) / 0.5 : 1) : '0';
-		box.innerHTML = visible ? mcFormat(placeholders(text)) : '';
+		// placeholders are not replaced in the skip hint
+		box.innerHTML = visible ? mcFormat(entry.hint ? text : placeholders(text)) : '';
 	};
 	shortText($('#screen-actionbar'), s.actionbar, s.actionbar?.text);
 	shortText($('#screen-tip'), s.tip, s.tip?.data.text);
@@ -907,6 +950,169 @@ function renderScreen() {
 
 	$('#time-label').textContent = `${clock(t)} / ${clock(duration())}`;
 	positionPlayhead();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 3D view of the camera at the playhead: a flat preview world (the drawn backdrop stays when WebGL is not available)
+
+/** The world layer is 12% larger than the screen, so shakes never show its edges: the 3D camera widens to match. */
+const WORLD_INSET = 1.12;
+const preview = { feet: store.get('cutscene.viewer', null) };
+let view3d = null;
+let track = { key: null, value: null };
+
+/** Feet of the watching player in the preview world: chosen in "Preview world", else worked out from the events. */
+function viewerFeet() {
+	const v = preview.feet;
+	return Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) ? vec(v[0], v[1], v[2]) : previewViewerFeet(cutscene.getEvents());
+}
+
+/** Camera track of the cutscene (cutscenesim.js), rebuilt when the camera events change. */
+function cameraTrack() {
+	const events = cutscene.getEvents();
+	const feet = viewerFeet();
+	const total = duration();
+	const relevant = events.filter((e) => ['camera', 'model', 'path', 'clear', 'teleport'].includes(e.type)).map((e) => [e.time, e.type, e.data]);
+	const key = JSON.stringify([relevant, feet, total]);
+	if (track.key !== key) {
+		track = {
+			key,
+			value: cutsceneCamera(events, { viewer: { feet, yaw: 0, pitch: 0 }, duration: total, resolvePath, getPathData: (name) => library.get('paths', name) }),
+		};
+	}
+	return track.value;
+}
+// paths saved in another tab change what the preview can show
+window.addEventListener('storage', () => { pathCache.clear(); track = { key: null, value: null }; renderScreen(); });
+
+function createScreenView(three) {
+	const { THREE, textSprite, playerFigure, placePlayerFigure, setPlayerFigureLabel, applyCameraPose } = three;
+	const host = $('#screen-world');
+	let renderer;
+	try {
+		renderer = new THREE.WebGLRenderer({ antialias: true });
+	} catch {
+		return null;
+	}
+	renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+	const canvas = renderer.domElement;
+	canvas.className = 'screen-3d';
+	canvas.setAttribute('aria-hidden', 'true');
+	host.prepend(canvas);
+	host.classList.add('has-3d');
+
+	const scene = new THREE.Scene();
+	const sky = new THREE.Color(0x9cc3f0);
+	scene.background = sky;
+	scene.fog = new THREE.Fog(sky, 70, 220);
+	scene.add(new THREE.HemisphereLight(0xffffff, 0x4a6a3a, 2.2));
+	const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+	sun.position.set(0.4, 1, 0.25);
+	scene.add(sun);
+	const camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 1000);
+
+	// flat grass with a block grid, kept under the camera so it never ends
+	const ground = new THREE.Group();
+	const grass = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshLambertMaterial({ color: 0x6aa84f }));
+	grass.rotation.x = -Math.PI / 2;
+	const grid = new THREE.GridHelper(200, 200, 0x5b9443, 0x5b9443);
+	grid.position.y = 0.01;
+	ground.add(grass, grid);
+	scene.add(ground);
+
+	// compass letters on the horizon
+	const compass = [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]].map(([letter, x, z]) => {
+		const sprite = textSprite(letter, { size: 2.4, bold: true, background: 'rgba(10,14,22,0.35)' });
+		sprite.userData.direction = { x, z };
+		scene.add(sprite);
+		return sprite;
+	});
+
+	const viewer = playerFigure(0x31a3c4, 'you (@self)');
+	scene.add(viewer);
+	const others = new Map();
+	const markers = new THREE.Group();
+	scene.add(markers);
+	let markersKey = null;
+
+	function updateMarkers(cam) {
+		if (markersKey === track.key) return;
+		markersKey = track.key;
+		for (const child of [...markers.children]) {
+			markers.remove(child);
+			child.geometry?.dispose();
+		}
+		const material = new THREE.MeshLambertMaterial({ color: 0xf2c94c });
+		const pole = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 });
+		const ground0 = cam.entityAt('@self', 0).feet.y;
+		const eyes = [cam.entityAt('@self', 0).eyes, ...cam.others.map((ref) => cam.entityAt(ref, 0).eyes)];
+		for (const target of cam.targets) {
+			// a point inside a player's head is that player
+			if (eyes.some((e) => Math.hypot(e.x - target.x, e.y - target.y, e.z - target.z) < 1.2)) continue;
+			const block = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), material);
+			block.position.set(target.x, target.y, target.z);
+			const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(target.x, ground0, target.z), new THREE.Vector3(target.x, target.y, target.z)]), pole);
+			markers.add(block, line);
+		}
+	}
+
+	let size = { width: 1, height: 1 };
+	new ResizeObserver(() => {
+		size = { width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight) };
+		renderer.setSize(size.width, size.height, false);
+		renderScreen();
+	}).observe(host);
+
+	return {
+		/** Renders the camera pose `pose` with a vertical FOV `fov`; entities as at time `t`. */
+		render(cam, pose, fov, t) {
+			updateMarkers(cam);
+			const me = cam.entityAt('@self', t);
+			placePlayerFigure(viewer, me, pose.position);
+			viewer.visible = !cutscene.settings.invisible;
+			for (const ref of cam.others) {
+				if (!others.has(ref)) {
+					const figure = playerFigure(0xd9822b, ref);
+					setPlayerFigureLabel(figure, ref.startsWith('@entity:') ? `entity #${ref.slice(8)}` : ref);
+					scene.add(figure);
+					others.set(ref, figure);
+				}
+				placePlayerFigure(others.get(ref), cam.entityAt(ref, t), pose.position);
+			}
+			for (const [ref, figure] of others) figure.visible = cam.others.includes(ref);
+
+			ground.position.set(Math.round(pose.position.x), me.feet.y, Math.round(pose.position.z));
+			for (const sprite of compass) {
+				const d = sprite.userData.direction;
+				sprite.position.set(pose.position.x + d.x * 60, pose.position.y, pose.position.z + d.z * 60);
+			}
+			const inner = Math.tan((Math.max(1, Math.min(170, fov)) * Math.PI) / 360);
+			camera.aspect = size.width / size.height;
+			applyCameraPose(camera, pose.position, pose.rotation, (Math.atan(WORLD_INSET * inner) * 360) / Math.PI);
+			camera.updateProjectionMatrix();
+			renderer.render(scene, camera);
+		},
+	};
+}
+
+import('../scene.js').then((three) => {
+	view3d = createScreenView(three);
+	renderScreen();
+}).catch(() => { /* no 3D: the drawn backdrop stays */ });
+
+function renderPreviewSettings() {
+	const box = $('#preview-settings');
+	box.innerHTML = '';
+	const field = createField({
+		key: 'viewer', type: 'vector', label: 'Player stands at', optional: true,
+		help: 'Preview only, not saved in the cutscene: feet of the player who watches. Empty = where a teleport at 0 s puts them, else below the first point the camera looks at.',
+	}, preview.feet, (v) => {
+		preview.feet = v;
+		store.set('cutscene.viewer', v);
+		renderScreen();
+	});
+	box.append(field.element, el('p', { class: 'muted small' },
+		'The game screen shows the camera in a flat world: you in blue, other players the models follow in orange, gold blocks where the camera looks. Player presets (third person, follow orbit...) are placed by the client in game, so they are approximated.'));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

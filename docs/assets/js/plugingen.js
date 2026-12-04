@@ -106,6 +106,8 @@ export function validate(config) {
 		seen.add(assetKey(asset));
 		try {
 			assetJson(asset);
+			// Camera::playPath() throws "Path ... has no keyframes": the command would fail with an internal error
+			if (asset.kind === 'path' && CameraPath.fromArray(asset.data, asset.name).keyframes.length === 0) error(`${label} has no keyframes.`);
 		} catch (e) {
 			error(`${label} is not valid: ${e.message}`);
 		}
@@ -129,6 +131,8 @@ export function validate(config) {
 		if (trigger.type === 'command') {
 			const command = String(trigger.command ?? '');
 			if (!COMMAND_RE.test(command)) error(`${label}: command names use lower-case letters, digits, _ and - (up to 32 characters, no /).`);
+			// plugin.yml command names are array keys: PHP turns "123" into the number 123 and PocketMine-MP rejects the plugin
+			else if (/^-?[0-9]+$/.test(command)) error(`${label}: a command name cannot be only a number.`);
 			else if (commands.has(command)) error(`${label}: /${command} is used by another trigger.`);
 			else if (TAKEN_COMMANDS.has(command)) warning(`${label}: /${command} already exists on most servers; PocketMine-MP will rename yours to /${(config.name || 'plugin').toLowerCase()}:${command}.`);
 			commands.add(command);
@@ -169,8 +173,9 @@ function assetLabel(asset) {
 export function pluginYml(config) {
 	const prefix = permissionPrefix(config);
 	const ns = resolveNamespace(config);
+	// names such as "Yes", "On" or "Null" (and commands such as /on or /y) are quoted, or YAML reads them as true/null
 	const lines = [
-		`name: ${config.name}`,
+		`name: ${yamlScalar(config.name)}`,
 		`main: ${ns}\\Main`,
 		`version: ${JSON.stringify(String(config.version).trim())}`,
 		'api: 5.0.0',
@@ -185,7 +190,7 @@ export function pluginYml(config) {
 		lines.push('', 'commands:');
 		for (const trigger of commands) {
 			const asset = assetOf(config, trigger.asset);
-			lines.push(`  ${trigger.command}:`);
+			lines.push(`  ${yamlScalar(trigger.command)}:`);
 			lines.push(`    description: ${JSON.stringify(String(trigger.description ?? '').trim() || `Plays ${assetLabel(asset)}`)}`);
 			lines.push(`    usage: ${JSON.stringify(`/${trigger.command}${trigger.others ? ' [player]' : ''}`)}`);
 			lines.push(`    permission: ${prefix}.command.${trigger.command}`);

@@ -27,8 +27,11 @@ initPage('editor');
 
 /** @type {CameraPath} */
 let path = demoPath();
-/** Reference markers (editor only, never part of the path JSON): {label, from: [x,y,z], to: [x,y,z]|null} */
-let refs = [];
+/**
+ * Reference markers (editor only, never part of the path JSON): {label, from: [x,y,z], to: [x,y,z]|null}.
+ * The demo path circles an example build, so the camera preview shows what the camera frames.
+ */
+let refs = [{ label: 'Example build', from: [-4, 64, -4], to: [3, 69, 3] }];
 let selected = -1;
 let time = 0;
 let playing = false;
@@ -254,7 +257,7 @@ function refreshScene() {
 		marker.add(ball);
 
 		if (view.frustums) {
-			const frustum = cameraFrustum(tint, isSelected ? 2 : 1.5, keyframe.fov ?? CameraPath.DEFAULT_FOV);
+			const frustum = cameraFrustum(tint, isSelected ? 2 : 1.5, previewFov(keyframe.fov));
 			const rotation = keyframe.getRotation();
 			orient(frustum, rotation.yaw, rotation.pitch);
 			marker.add(frustum);
@@ -315,16 +318,25 @@ function updateGizmo() {
 
 /** Moves the playhead camera and the preview camera to the sample at the current time. */
 function updatePlayhead() {
+	updatePipVisibility();
 	if (path.keyframes.length === 0) {
 		playhead.visible = false;
+		// nothing left to look through (e.g. the last keyframe was deleted while looking through)
+		if (lookThrough) setLookThrough(false);
+		viewport.invalidate();
 		return;
 	}
 	const sample = path.sample(time);
 	playhead.visible = !lookThrough;
 	playhead.position.set(sample.position.x, sample.position.y, sample.position.z);
 	orient(playhead, sample.rotation.yaw, sample.rotation.pitch);
-	applyCameraPose(pipCamera, sample.position, sample.rotation, sample.fov ?? CameraPath.DEFAULT_FOV);
+	applyCameraPose(pipCamera, sample.position, sample.rotation, previewFov(sample.fov));
 	viewport.invalidate();
+}
+
+/** FOV for the 3D preview: the default when unset, kept in the range the game accepts (1-179). */
+function previewFov(fov) {
+	return Math.min(179, Math.max(1, fov ?? CameraPath.DEFAULT_FOV));
 }
 
 window.addEventListener('themechange', () => { refreshGround(true); refreshScene(); });
@@ -502,7 +514,14 @@ function loadPath(newPath, { newRefs = refs, frame = true, message = null } = {}
 	refreshAll();
 	commit();
 	if (frame) frameAll();
+	fitPlaceY();
 	if (message) toast(message, 'success');
+}
+
+/** "Add on click" places keyframes at the height of the loaded path (paths are often far above y=64). */
+function fitPlaceY() {
+	const bounds = path.getBounds(false);
+	if (bounds) $('#place-y').value = String(Math.round(bounds.center.y * 2) / 2);
 }
 
 function frameAll() {
@@ -521,6 +540,8 @@ const list = $('#kf-list');
 let dragFrom = -1;
 
 function refreshList() {
+	// the list is rebuilt: keep the keyboard focus in it (on the selected keyframe) if it was there
+	const hadFocus = list.contains(document.activeElement);
 	list.innerHTML = '';
 	if (path.keyframes.length === 0) {
 		list.append(el('li', { class: 'empty-state' }, 'No keyframes yet. Turn on "Add on click" and click in the 3D view, or press C to add one at the view camera.'));
@@ -555,6 +576,7 @@ function refreshList() {
 		li.addEventListener('dragend', () => { dragFrom = -1; });
 		list.append(li);
 	});
+	if (hadFocus) (list.querySelector('.item.selected') ?? list.querySelector('.item') ?? $('#kf-add')).focus();
 	const has = selected >= 0;
 	$('#kf-dup').disabled = !has;
 	$('#kf-del').disabled = !has;
@@ -626,7 +648,7 @@ const inspector = (() => {
 		}, r3(keyframe.duration), (v) => keyframe.setDuration(v ?? 0));
 		add('hold', { type: 'float', label: 'Hold (s)', min: 0, step: 0.1, help: 'Time the camera stays here before moving on.' }, r3(keyframe.hold), (v) => keyframe.setHold(v ?? 0));
 		add('ease', { type: 'ease', label: 'Ease', default: 'linear', help: first && !path.loop ? 'Only used when looping.' : 'Shapes the movement arriving at this keyframe.' }, keyframe.ease, (v) => { keyframe.ease = v ?? 'linear'; });
-		add('fov', { type: 'float', label: 'Field of view', min: 1, max: 179, optional: true, placeholder: 'default (70)', help: 'Empty = unchanged. Interpolated between keyframes (70 where unset).' }, keyframe.fov, (v) => { keyframe.fov = v; });
+		add('fov', { type: 'float', label: 'Field of view', min: 1, max: 179, optional: true, placeholder: 'default (70)', help: 'Degrees, 1-179. Empty = unchanged. Interpolated between keyframes (70 where unset).' }, keyframe.fov, (v) => { keyframe.fov = v === null ? null : previewFov(v); });
 
 		const actions = el('div', { class: 'row gap-sm inspector-actions' },
 			el('button', { class: 'btn btn-sm', type: 'button', title: 'Move this keyframe to where the 3D view camera is, looking the same way', onclick: () => {
@@ -653,13 +675,21 @@ const inspector = (() => {
 		container.append(actions);
 	}
 
-	/** Updates field values after the gizmo moved the keyframe, without rebuilding the form. */
+	/**
+	 * Updates field values without rebuilding the form: after the gizmo moved the keyframe, and when a field is
+	 * left, so it shows the value actually stored (pitch clamped to ±90, durations ≥ 0, FOV 1-179...).
+	 */
 	function sync() {
 		const keyframe = path.keyframes[selected];
 		if (!keyframe || keyframe !== renderedFor) return;
 		fields.position?.set([r4(keyframe.position.x), r4(keyframe.position.y), r4(keyframe.position.z)]);
 		if (keyframe.lookAt) fields.lookAt?.set([r4(keyframe.lookAt.x), r4(keyframe.lookAt.y), r4(keyframe.lookAt.z)]);
+		else fields.rotation?.set([r3(keyframe.yaw), r3(keyframe.pitch)]);
+		fields.duration?.set(r3(keyframe.duration));
+		fields.hold?.set(r3(keyframe.hold));
+		fields.fov?.set(keyframe.fov);
 	}
+	container.addEventListener('change', (e) => { if (e.target.matches('input')) sync(); });
 
 	function afterEdit() {
 		time = Math.min(time, path.getDuration());
@@ -871,10 +901,12 @@ function refreshRefs() {
 	const ul = el('ul', { class: 'item-list ref-list' });
 	refs.forEach((ref, index) => {
 		const from = ref.from.join(' ');
+		const coords = ref.to ? `${from} → ${ref.to.join(' ')}` : from;
 		ul.append(el('li', {}, el('div', { class: 'item' },
 			el('span', { class: 'swatch', style: { background: paletteColor(index + 3) } }),
-			el('span', { class: 'label' }, ref.label || 'Marker'),
-			el('span', { class: 'meta' }, ref.to ? `${from} → ${ref.to.join(' ')}` : from),
+			el('span', { class: 'ref-text', title: `${ref.label || 'Marker'}: ${coords}` },
+				el('span', { class: 'label' }, ref.label || 'Marker'),
+				el('span', { class: 'meta' }, coords)),
 			el('button', { class: 'icon-btn sm', type: 'button', 'aria-label': `Look at ${ref.label || 'marker'}`, title: 'Focus', onclick: () => { const b = refBounds(ref); frameBox(viewport, b.min, b.max); } }, '⌖'),
 			el('button', { class: 'icon-btn sm', type: 'button', 'aria-label': `Delete ${ref.label || 'marker'}`, title: 'Delete', onclick: () => { refs.splice(index, 1); refreshRefs(); refreshScene(); commit(); } }, '✕'))));
 	});
@@ -952,7 +984,6 @@ function setLookThrough(on) {
 	$('#btn-look').classList.toggle('active', lookThrough);
 	viewport.setViewCamera(lookThrough ? pipCamera : null);
 	controls.enabled = !lookThrough;
-	pipEl.hidden = lookThrough || !pipOn;
 	updateGizmo();
 	updatePlayhead();
 	updateHint();
@@ -962,14 +993,24 @@ function setPip(on) {
 	pipOn = on;
 	$('#btn-pip').setAttribute('aria-pressed', String(on));
 	$('#btn-pip').classList.toggle('active', on);
-	viewport.setPip(on);
-	pipEl.hidden = !on || lookThrough;
+	updatePipVisibility();
 }
+
+/** The preview window shows the path camera: hidden when turned off, when looking through, or with no keyframes. */
+function updatePipVisibility() {
+	const visible = pipOn && !lookThrough && path.keyframes.length > 0;
+	pipEl.hidden = !visible;
+	viewportEl.classList.toggle('pip-visible', visible);
+	viewport.setPip(visible);
+}
+
+const coarsePointer = matchMedia('(pointer: coarse)').matches;
 
 function updateHint() {
 	const hint = $('#hint');
 	if (lookThrough) hint.innerHTML = 'Viewing through the path camera. <kbd>V</kbd> or <kbd>Esc</kbd> to go back.';
-	else if (addMode) hint.innerHTML = 'Click to add a keyframe on the plane at the chosen Y. <kbd>A</kbd> to stop adding.';
+	else if (addMode) hint.innerHTML = coarsePointer ? 'Tap to add a keyframe on the plane at the chosen Y. Tap "Add on click" again to stop.' : 'Click to add a keyframe on the plane at the chosen Y. <kbd>A</kbd> to stop adding.';
+	else if (coarsePointer) hint.textContent = 'Drag: orbit · Two fingers: pan and zoom · Tap a keyframe to select';
 	else hint.innerHTML = 'Drag: orbit · Right-drag: pan · Wheel: zoom · Click a keyframe to select · <kbd>?</kbd> help';
 }
 
@@ -1105,19 +1146,64 @@ function importText(text, fallbackName) {
 	return CameraPath.fromArray(data, fallbackName);
 }
 
+/** Reads a dropped / picked path file. Throws with a readable message. */
+async function readPathFile(file) {
+	const fallback = file.name.replace(/\.json$/i, '').replace(/[^A-Za-z0-9_\-.]/g, '_') || 'path';
+	return importText(await file.text(), fallback);
+}
+
 async function importFile(file) {
 	try {
-		const fallback = file.name.replace(/\.json$/i, '').replace(/[^A-Za-z0-9_\-.]/g, '_') || 'path';
-		loadPath(importText(await file.text(), fallback), { newRefs: [], message: `Imported "${file.name}"` });
+		loadPath(await readPathFile(file), { newRefs: [], message: `Imported "${file.name}"` });
 	} catch (e) {
 		toast(e.message, 'error', 5000);
 	}
 }
 
-$('#btn-import').addEventListener('click', async () => {
-	const file = await pickFile('.json,application/json');
-	if (file) importFile(file);
-});
+/** Import dialog: open a file or paste the JSON (path files, or CinematicAPI 1.x waypoint lists). */
+function openImport() {
+	const area = el('textarea', { id: 'import-json', rows: 10, spellcheck: 'false', autocomplete: 'off', placeholder: '{\n    "format": "cinematic:path",\n    "name": "my_path",\n    "keyframes": [ ... ]\n}' });
+	// errors are shown in the dialog: toasts would be hidden behind it
+	const error = el('p', { class: 'warn-text small', role: 'alert' });
+	const chooseFile = async () => {
+		const file = await pickFile('.json,application/json');
+		if (!file) return;
+		try {
+			loadPath(await readPathFile(file), { newRefs: [], message: `Imported "${file.name}"` });
+			dialog.close();
+		} catch (e) {
+			error.textContent = `${file.name}: ${e.message}`;
+		}
+	};
+	const body = el('div', { class: 'stack' },
+		el('p', {}, 'Open a path file (', el('code', {}, 'plugin_data/CinematicAPI/paths/<name>.json'), ') or paste its JSON. Waypoint lists from CinematicAPI 1.x work too. You can also drop a file on the 3D view.'),
+		el('div', {}, el('button', { class: 'btn', type: 'button', onclick: chooseFile }, 'Choose a file…')),
+		el('div', { class: 'field' }, el('label', { for: 'import-json' }, 'Or paste the JSON'), area),
+		error);
+	const dialog = modal('Import a path', body, {
+		wide: true,
+		actions: [{
+			label: 'Import pasted JSON', primary: true, run: () => {
+				if (area.value.trim() === '') {
+					error.textContent = 'Paste the JSON of a path first (or choose a file).';
+					area.focus();
+					return false;
+				}
+				try {
+					// a pasted 1.x waypoint list has no name: keep the current one
+					const imported = importText(area.value, isValidName(path.name) ? path.name : 'path');
+					loadPath(imported, { newRefs: [], message: `Imported "${imported.name}"` });
+				} catch (e) {
+					error.textContent = e.message;
+					return false;
+				}
+			},
+		}],
+	});
+	area.addEventListener('input', () => { error.textContent = ''; });
+}
+
+$('#btn-import').addEventListener('click', openImport);
 onFileDrop(viewportEl, (file) => importFile(file));
 
 $('#btn-new').addEventListener('click', async () => {
@@ -1129,19 +1215,29 @@ $('#btn-new').addEventListener('click', async () => {
 
 $('#btn-library').addEventListener('click', () => libraryDialog('paths', 'Saved paths', (data, name) => {
 	try {
-		loadPath(CameraPath.fromArray(data, name), { newRefs: data.editorRefs ?? [], message: `Opened "${name}"` });
+		loadPath(CameraPath.fromArray(data, name), { newRefs: libraryRefs(data), message: `Opened "${name}"` });
 	} catch (e) {
 		toast(e.message, 'error', 5000);
 	}
 }));
+
+/** Library entry: the path JSON, plus the reference markers under "editorRefs" (ignored by the plugin and the other tools). */
+function libraryEntry() {
+	const data = path.toArray();
+	if (refs.length) data.editorRefs = refs;
+	return data;
+}
+
+function libraryRefs(data) {
+	return Array.isArray(data?.editorRefs) ? data.editorRefs : [];
+}
 
 function saveToLibrary() {
 	if (!isValidName(path.name)) {
 		toast('Give the path a valid name first (letters, digits, _ - .)', 'error');
 		return false;
 	}
-	library.save('paths', path.name, path.toArray());
-	return true;
+	return library.save('paths', path.name, libraryEntry());
 }
 
 $('#btn-save').addEventListener('click', () => {
@@ -1161,7 +1257,11 @@ $('#btn-share').addEventListener('click', async () => {
 	input.select();
 });
 
-$('#btn-plugin').addEventListener('click', () => {
+$('#btn-plugin').addEventListener('click', async () => {
+	// the Plugin Generator reads the path from the library: saving must not silently replace another saved path
+	const saved = isValidName(path.name) ? library.get('paths', path.name) : null;
+	if (saved && JSON.stringify(saved) !== JSON.stringify(libraryEntry())
+		&& !(await confirmDialog(`Replace the saved path "${path.name}"?`, `Your library already has a different path named "${path.name}". The Plugin Generator uses the library, so this path is saved there first. Rename this path to keep both.`, 'Replace and continue'))) return;
 	if (!saveToLibrary()) return;
 	location.href = `plugin.html?path=${encodeURIComponent(path.name)}`;
 });
@@ -1188,9 +1288,16 @@ function showHelp() {
 // ---------------------------------------------------------------------------------------------------------------
 // Keyboard shortcuts
 
+/** Whether the focused control was reached with the mouse / touch (Space then plays) or with Tab (Space presses it). */
+let focusFromPointer = false;
+document.addEventListener('pointerdown', () => { focusFromPointer = true; }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Tab') focusFromPointer = false; }, true);
+
 document.addEventListener('keydown', (e) => {
 	const target = e.target;
-	const typing = target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+	// text entry only: shortcuts keep working after using the timeline slider or a checkbox
+	const typing = target instanceof HTMLElement && (target.isContentEditable || /^(TEXTAREA|SELECT)$/.test(target.tagName)
+		|| (target.tagName === 'INPUT' && !/^(range|checkbox|radio|button|color|file)$/.test(target.type)));
 	if (document.querySelector('dialog[open]')) return;
 	const ctrl = e.ctrlKey || e.metaKey;
 	if (ctrl && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
@@ -1199,7 +1306,13 @@ document.addEventListener('keydown', (e) => {
 	if (ctrl && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); return; }
 	if (ctrl || e.altKey && !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
 	switch (e.key) {
-		case ' ': e.preventDefault(); if (playing) stop(); else play(); break;
+		case ' ':
+			// Space presses a button / checkbox reached with the Tab key (not one just clicked), except in the
+			// keyframe list; everywhere else it plays
+			if (!focusFromPointer && target instanceof HTMLElement && target.matches('button, a[href], summary, input:not([type="range"])') && !target.closest('#kf-list')) return;
+			e.preventDefault();
+			if (playing) stop(); else play();
+			break;
 		case 'Home': time = 0; scrub.value = '0'; updateTimeLabel(); updatePlayhead(); break;
 		case 'a': case 'A': setAddMode(!addMode); break;
 		case 'c': case 'C': addAtView(); break;
@@ -1240,7 +1353,7 @@ async function start() {
 	if (!loaded && open) {
 		const data = library.get('paths', open);
 		if (data) {
-			try { path = CameraPath.fromArray(data, open); refs = []; loaded = true; } catch (e) { toast(e.message, 'error'); }
+			try { path = CameraPath.fromArray(data, open); refs = libraryRefs(data); loaded = true; } catch (e) { toast(e.message, 'error'); }
 		} else {
 			toast(`No saved path named "${open}"`, 'error');
 		}
@@ -1260,6 +1373,7 @@ async function start() {
 	updateHint();
 	refreshAll();
 	frameAll();
+	fitPlaceY();
 	commit();
 }
 

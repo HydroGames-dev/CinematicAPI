@@ -7,7 +7,7 @@
  * - search filters by title and, once the page texts are loaded, by content
  */
 import { Marked } from '../../../vendor/marked/marked.esm.js';
-import { initPage, el, $, escapeHtml, copyText, GITHUB_URL } from '../ui.js';
+import { initPage, el, $, escapeHtml, copyText, GITHUB_URL, SITE_URL } from '../ui.js';
 import { highlight } from '../highlight.js';
 
 initPage('wiki');
@@ -15,6 +15,7 @@ initPage('wiki');
 const WIKI_DIR = 'wiki/';
 const DEFAULT_PAGE = 'home';
 const SITE_PAGES = /^(?:index|editor|cutscene|models|easing|presets|replay|commands|plugin|wiki|404)\.html(?:[?#].*)?$/;
+const sidebar = $('.wiki-sidebar');
 const article = $('#wiki-article');
 const nav = $('#wiki-nav');
 const tocEl = $('#wiki-toc');
@@ -47,6 +48,12 @@ function slugify(text, used) {
 /** Rewrites a link target: wiki pages to wiki.html?page=..., other relative paths relative to docs/wiki/. */
 function rewriteHref(href) {
 	if (!href) return href;
+	// the pages link to the published site so that they also work on GitHub: keep those links on this copy of the site
+	if (href.startsWith(SITE_URL)) {
+		const rest = href.slice(SITE_URL.length);
+		if (rest === '' || rest.startsWith('#')) return `index.html${rest}`;
+		if (SITE_PAGES.test(rest)) return rest;
+	}
 	if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(href)) return href; // absolute URL, protocol or in-page anchor
 	const match = href.match(/^(?:\.\/)?([A-Za-z0-9_\-./]+?)\.md(#.*)?$/);
 	if (match && !match[1].includes('../')) {
@@ -146,7 +153,7 @@ function pageUrl(slug, hash = '') {
 	return `wiki.html?page=${encodeURIComponent(slug)}${hash}`;
 }
 
-async function showPage(slug, { hash = location.hash, push = false } = {}) {
+async function showPage(slug, { hash = location.hash, push = false, fromLink = push } = {}) {
 	currentSlug = slug;
 	if (push) history.pushState({ slug }, '', pageUrl(slug, hash));
 	markActive();
@@ -192,7 +199,9 @@ async function showPage(slug, { hash = location.hash, push = false } = {}) {
 		const target = document.getElementById(decodeURIComponent(hash.slice(1)));
 		if (target) { target.scrollIntoView(); return; }
 	}
-	window.scrollTo(0, 0);
+	// on narrow screens the page list sits above the article: when moving to another page, start at the article
+	const stacked = fromLink && getComputedStyle(sidebar).position === 'static';
+	window.scrollTo(0, stacked ? Math.max(0, article.getBoundingClientRect().top + window.scrollY - ($('#site-header')?.offsetHeight ?? 0)) : 0);
 }
 
 function renderToc(headings) {
@@ -217,9 +226,11 @@ document.addEventListener('click', (e) => {
 		document.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView();
 		return;
 	}
+	// leaving the search results: show the page list again
 	searchInput.value = '';
 	resultsEl.hidden = true;
-	showPage(slug, { hash: url.hash, push: true });
+	nav.hidden = false;
+	showPage(slug, { hash: url.hash, push: slug !== currentSlug || location.hash !== '', fromLink: true });
 	article.focus({ preventScroll: true });
 });
 
@@ -238,7 +249,10 @@ function loadAllTexts() {
 }
 
 function snippet(text, query) {
-	const plain = text.replace(/```[\s\S]*?```/g, ' ').replace(/[#*_`>|[\]()]/g, ' ').replace(/\s+/g, ' ');
+	const plain = text.replace(/```[\s\S]*?```/g, ' ')
+		.replace(/\]\([^)\s]*\)/g, ']') // link targets
+		.replace(/^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/gm, ' ') // table separator rows
+		.replace(/[#*`>|[\]()]/g, ' ').replace(/\s+/g, ' '); // "_" stays: names such as in_out_sine are searched for
 	const index = plain.toLowerCase().indexOf(query);
 	if (index < 0) return null;
 	const start = Math.max(0, index - 50);

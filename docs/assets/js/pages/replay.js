@@ -120,11 +120,14 @@ function prepare(loaded) {
 	lastBlockTick = null;
 	selectedActor = [...actors.values()].find((a) => isHuman(a.actor))?.actor.id ?? actors.keys().next().value ?? null;
 	generatedPath = null;
+	followAnchor = null;
+	pathLine.userData.update([]);
 	buildScene();
 	renderPanels();
 	frame();
 	update();
 	$('#empty-message').hidden = true;
+	setControlsEnabled(true);
 }
 
 /** Last entry with tick <= t (entries sorted by tick). */
@@ -208,7 +211,7 @@ function buildScene() {
 	disposeGroup(actorGroup);
 	disposeGroup(trailGroup);
 	if (blockMesh) { scene.remove(blockMesh); blockMesh.geometry.dispose(); blockMesh.material.dispose(); blockMesh = null; }
-	pathLine.userData.update([]);
+	lastBlockTick = null; // the new block mesh starts empty: place the blocks again on the next update
 
 	for (const data of actors.values()) {
 		const { actor } = data;
@@ -281,6 +284,8 @@ function frame() {
 	if (!replay) return;
 	const { min, max } = bounds();
 	frameBox(viewport, min, { x: max.x, y: max.y + 2, z: max.z });
+	followAnchor = null; // "follow actor" keeps the framed camera position and looks at the actor from there
+	update();
 }
 
 window.addEventListener('themechange', () => { if (replay) buildScene(); update(); });
@@ -386,7 +391,10 @@ function update() {
 	const scrub = $('#scrub');
 	scrub.value = String(time);
 	scrub.setAttribute('aria-valuetext', `${fmt(time, 1)} of ${fmt(replay.getDuration(), 1)} seconds`);
-	$('#hint').textContent = `tick ${Math.floor(tick)} · ${visible} actor${visible === 1 ? '' : 's'} in the world`;
+	let hint = `tick ${Math.floor(tick)} · ${visible} actor${visible === 1 ? '' : 's'} in the world`;
+	// following or looking through an actor that is not there: the camera stays where it last saw it
+	if (mode !== 'free' && selectedActor !== null && !selectedPose) hint += ` · ${actorLabel(actors.get(selectedActor).actor)} is not in the world now`;
+	$('#hint').textContent = hint;
 	updateEventHighlight(tick);
 	updateActorPresence();
 	viewport.invalidate();
@@ -466,6 +474,22 @@ function renderPanels() {
 	renderViewSettings();
 }
 
+/** Before a replay is opened: say what each panel will show instead of leaving it blank. */
+function renderEmptyState() {
+	$('#actor-list').append(el('li', { class: 'empty-state' }, 'The players and entities of the replay appear here.'));
+	$('#markers').append(el('p', { class: 'muted small' }, 'Open a replay to jump to its markers.'));
+	$('#info').append(el('p', { class: 'muted small' }, 'Name, world, author and length of the open replay.'));
+	$('#event-list').append(el('li', { class: 'empty-state' }, 'Chat, deaths and markers appear here.'));
+	$('#topath-form').append(el('p', { class: 'muted small' }, 'Open a replay first.'));
+	renderViewSettings();
+	setControlsEnabled(false);
+}
+
+/** The playback controls do nothing without a replay. */
+function setControlsEnabled(enabled) {
+	for (const id of ['#btn-start', '#btn-play', '#scrub', '#btn-frame']) $(id).disabled = !enabled;
+}
+
 function renderActors() {
 	const list = $('#actor-list');
 	list.innerHTML = '';
@@ -526,7 +550,8 @@ function renderViewSettings() {
 		input.addEventListener('change', () => { view[key] = input.checked; lastBlockTick = null; saveView(); });
 		return el('label', { class: 'check' }, input, el('span', {}, label));
 	};
-	box.append(el('div', { class: 'field' }, el('label', { for: 'view-trails' }, 'Movement trails'), trails), check('labels', 'Name labels'), check('blocks', 'Changed blocks'));
+	box.append(el('div', { class: 'field' }, el('label', { for: 'view-trails' }, 'Movement trails'), trails),
+		el('div', { class: 'stack gap-sm' }, check('labels', 'Name labels'), check('blocks', 'Changed blocks')));
 }
 
 function saveView() {
@@ -547,8 +572,15 @@ let topath = { actor: null, spacing: 0.5, eye: null, name: '' };
 let pathOutput = null;
 
 function defaultPathName(actor) {
-	const name = `${replay.name}_${actorLabel(actor)}`.replace(/[^A-Za-z0-9_\-.]/g, '_').slice(0, 64);
-	return name;
+	// actors that share a label (unnamed zombies, two "Guard"s) get their id too, so their paths do not overwrite each other
+	const label = actorLabel(actor);
+	const shared = [...actors.values()].filter((d) => actorLabel(d.actor) === label).length > 1;
+	return `${replay.name}_${label}${shared ? `_${actor.id}` : ''}`.replace(/[^A-Za-z0-9_\-.]/g, '_').slice(0, 64);
+}
+
+/** How the command names an actor: by name when Replay::findActor() finds this very actor with it, else by id. */
+function commandActorRef(actor) {
+	return actor.name !== '' && !/\s/.test(actor.name) && replay.findActor(actor.name) === actor ? actor.name : String(actor.id);
 }
 
 function renderTopathForm() {
@@ -596,8 +628,6 @@ function generate() {
 		return;
 	}
 	if (!isValidName(path.name)) warnings.push('The path name may only contain letters, digits, _ - . (1-64 characters).');
-	const actor = actors.get(topath.actor).actor;
-	if (/\s/.test(actor.name)) warnings.push('This actor name contains spaces: use its id in the command.');
 	generatedPath = path;
 	pathLine.userData.update(path.getCurvePoints(10));
 	viewport.invalidate();
@@ -616,11 +646,10 @@ function generate() {
 			{
 				id: 'command', label: 'Command', lang: 'command',
 				get: () => {
-					const a = actors.get(topath.actor).actor;
-					const ref = /\s/.test(a.name) || !a.name ? String(a.id) : a.name;
+					const ref = commandActorRef(actors.get(topath.actor).actor);
 					return `/cinematic replay topath ${replay.name} ${ref} ${generatedPath.name} ${phpRound(Math.max(0.05, Math.min(10, Number(topath.spacing) || 0.5)), 3)}\n/cinematic path play ${generatedPath.name}`;
 				},
-				note: () => 'The command always uses the default eye height.',
+				note: () => 'The command names the actor by its id when the name has spaces or is shared, and always uses the default eye height.',
 			},
 		], { title: 'Camera path output' });
 	} else {
@@ -637,8 +666,7 @@ function saveGenerated() {
 		toast('Give the path a valid name first', 'error');
 		return false;
 	}
-	library.save('paths', generatedPath.name, generatedPath.toArray());
-	return true;
+	return library.save('paths', generatedPath.name, generatedPath.toArray()); // false (with a toast) when the storage is full
 }
 
 function openInEditor() {
@@ -654,6 +682,8 @@ async function openFile(file) {
 	try {
 		const base = file.name.replace(/\.(replay|json)$/i, '');
 		const loaded = await Replay.decode(new Uint8Array(await file.arrayBuffer()), base);
+		// any JSON object reads as a replay with nothing in it (a camera path, a cutscene...): say so instead
+		if (!loaded.frames.length && !loaded.actors.size) throw new Error('there is nothing to play in it (no actors, no frames). Is it a .replay file from plugin_data/CinematicAPI/replays?');
 		// replays loaded from the plugin's folder are named after the file
 		if (isValidName(base)) loaded.name = base;
 		setPlaying(false);
@@ -665,8 +695,8 @@ async function openFile(file) {
 }
 
 $('#btn-open').addEventListener('click', async () => openFile(await pickFile('.replay,.json,application/gzip,application/json')));
-onFileDrop($('#viewport'), openFile);
-onFileDrop($('.app-bar'), openFile);
+// the whole page takes the file (a drop next to the 3D view would otherwise make the browser open the file itself)
+onFileDrop($('#main'), openFile);
 $('#btn-demo').addEventListener('click', () => { setPlaying(false); prepare(new Replay(demoReplay(), 'demo_arena')); setPlaying(true); });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -681,7 +711,7 @@ $('#cam-mode').addEventListener('change', () => {
 	viewport.setViewCamera(pov ? pipCamera : null);
 	controls.enabled = !pov;
 	followAnchor = null;
-	if (!selectedActor && camMode() !== 'free') toast('Select an actor first', 'error');
+	if (replay && selectedActor === null && camMode() !== 'free') toast('Select an actor first', 'error');
 	update();
 });
 
@@ -691,6 +721,7 @@ window.addEventListener('keydown', (e) => {
 	if (e.ctrlKey || e.metaKey || e.altKey || !replay) return;
 	if (e.key === ' ') { e.preventDefault(); setPlaying(!playing); }
 	else if (e.key === 'Home') seek(0);
+	else if (e.key === 'End') seek(replay.getDuration());
 	else if (e.key === 'f' || e.key === 'F') frame();
 	else if (e.key === 'ArrowRight') seek(time + (e.shiftKey ? 10 : 1));
 	else if (e.key === 'ArrowLeft') seek(time - (e.shiftKey ? 10 : 1));
@@ -774,4 +805,6 @@ function demoReplay() {
 
 if (new URLSearchParams(location.search).has('demo')) {
 	prepare(new Replay(demoReplay(), 'demo_arena'));
+} else {
+	renderEmptyState();
 }

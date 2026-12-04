@@ -11,6 +11,9 @@
 	<script>
 		(function () { try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {} })();
 	</script>
+	<script type="importmap">
+		{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+	</script>
 	<script type="module" src="assets/js/pages/cutscene.js"></script>
 </head>
 <body class="app">
@@ -48,6 +51,10 @@
 					<details class="disclosure" id="problems-box">
 						<summary>Problems <span class="badge" id="problem-count">0</span></summary>
 						<div class="disclosure-body" id="problems"></div>
+					</details>
+					<details class="disclosure">
+						<summary>Preview world</summary>
+						<div class="disclosure-body" id="preview-settings"></div>
 					</details>
 				</div>
 			</aside>

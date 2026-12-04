@@ -423,7 +423,7 @@ export class Keyframe {
 	constructor(position, { yaw = 0.0, pitch = 0.0, lookAt = null, duration = 2.0, hold = 0.0, ease = 'linear', fov = null, label = '' } = {}) {
 		this.position = vecCopy(position);
 		this.yaw = yaw;
-		this.pitch = pitch; // like the PHP constructor: not clamped (only rotation() clamps)
+		this.pitch = CameraMath.clampPitch(pitch); // clamped like the PHP constructor
 		this.lookAt = vecCopy(lookAt);
 		this.duration = Math.max(0.0, duration);
 		this.hold = Math.max(0.0, hold);
@@ -832,7 +832,8 @@ export class CameraPath {
 
 	/** CameraPath::fromArray(): current format, [x,y,z] vectors and CinematicAPI 1.x waypoint lists. */
 	static fromArray(data, fallbackName = 'path') {
-		if (isJsonList(data)) {
+		// `$data !== [] && array_is_list($data)`: "[]" and "{}" are an empty path, not a 1.x waypoint list
+		if (isJsonList(data) && Object.keys(data).length > 0) {
 			const path = new CameraPath(fallbackName);
 			path.interpolation = Interpolation.LINEAR;
 			const list = Array.isArray(data) ? data : [];
@@ -1112,7 +1113,12 @@ export class Replay {
 		if (data.length > 1 && data[0] === 0x1f && data[1] === 0x8b) {
 			if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot decompress gzip files (DecompressionStream is missing)');
 			const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
-			text = await new Response(stream).text();
+			try {
+				text = await new Response(stream).text();
+			} catch {
+				// a truncated or damaged download: the browser only says "Failed to fetch"
+				throw new Error('Corrupted replay file (the gzip data cannot be decompressed)');
+			}
 		} else {
 			text = new TextDecoder().decode(data);
 		}

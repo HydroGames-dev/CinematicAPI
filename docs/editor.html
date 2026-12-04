@@ -23,7 +23,7 @@
 			<h1>Path Editor</h1>
 			<div class="toolbar" role="toolbar" aria-label="Path file">
 				<button class="btn btn-sm" type="button" id="btn-new">New</button>
-				<button class="btn btn-sm" type="button" id="btn-import" title="Open a path .json file (or drop it on the 3D view)">Import…</button>
+				<button class="btn btn-sm" type="button" id="btn-import" title="Open or paste a path .json (or drop the file on the 3D view)">Import…</button>
 				<button class="btn btn-sm" type="button" id="btn-library">Library…</button>
 				<button class="btn btn-sm" type="button" id="btn-save">Save to library</button>
 				<span class="sep" aria-hidden="true"></span>
@@ -74,15 +74,17 @@
 
 			<section class="panel panel-center" aria-label="3D view and timeline">
 				<div class="viewport" id="viewport">
-					<div class="viewport-overlay top-left">
-						<button class="btn btn-sm" type="button" id="mode-add" aria-pressed="false" title="Click in the 3D view to add keyframes (A)">＋ Add on click</button>
-						<label class="overlay-chip inline-field" title="New keyframes are placed on this horizontal plane">at Y <input type="number" id="place-y" step="0.5" value="70" style="width:5.5em"></label>
-						<button class="btn btn-sm" type="button" id="btn-frame" title="Frame the whole path (F)">Frame</button>
-						<button class="btn btn-sm" type="button" id="gizmo-target" aria-pressed="false" title="Drag the look-at target instead of the camera position (T)" hidden>Move look-at</button>
-					</div>
-					<div class="viewport-overlay top-right">
-						<button class="btn btn-sm" type="button" id="btn-look" aria-pressed="false" title="See the scene through the path camera (V)">👁 Look through</button>
-						<button class="btn btn-sm" type="button" id="btn-pip" aria-pressed="true" title="Show the camera preview window (P)">Preview</button>
+					<div class="viewport-overlay top-bar">
+						<div class="overlay-group">
+							<button class="btn btn-sm" type="button" id="mode-add" aria-pressed="false" title="Click in the 3D view to add keyframes (A)">＋ Add on click</button>
+							<label class="overlay-chip inline-field" title="New keyframes are placed on this horizontal plane">at Y <input type="number" id="place-y" step="0.5" value="70" style="width:5.5em"></label>
+							<button class="btn btn-sm" type="button" id="btn-frame" title="Frame the whole path (F)">Frame</button>
+							<button class="btn btn-sm" type="button" id="gizmo-target" aria-pressed="false" title="Drag the look-at target instead of the camera position (T)" hidden>Move look-at</button>
+						</div>
+						<div class="overlay-group overlay-group-end">
+							<button class="btn btn-sm" type="button" id="btn-look" aria-pressed="false" title="See the scene through the path camera (V)">👁 Look through</button>
+							<button class="btn btn-sm" type="button" id="btn-pip" aria-pressed="true" title="Show the camera preview window (P)">Preview</button>
+						</div>
 					</div>
 					<div class="viewport-overlay bottom-left hint-bar overlay-chip" id="hint"></div>
 					<div class="pip-frame" id="pip" aria-hidden="true"><span class="pip-label">Camera preview</span></div>

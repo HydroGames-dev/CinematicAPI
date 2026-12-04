@@ -10,10 +10,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import {
 	Ease, EASES, CameraMath, CameraPath, Keyframe, PathGenerator, Interpolation, PlaybackMode, Replay, Colors, Json, phpRound, vec,
 } from '../assets/js/cinematic.js';
 import { Cutscene, MODELS, HUD_ELEMENTS, findModel } from '../assets/js/catalog.js';
+import { buildModel, simulateModel, modelPoseAt, EYE_HEIGHT } from '../assets/js/modelsim.js';
 import { pathToPhp, cutsceneToPhp, modelToPhp, modelToCommand, phpString } from '../assets/js/codegen.js';
 import { sha256 } from '../assets/js/phar.js';
 import { pluginYml, mainPhp, validate as validatePlugin } from '../assets/js/plugingen.js';
@@ -195,6 +197,13 @@ nearVec(listVectors.keyframes[0].lookAt, vec(4, 5, 6), '[x,y,z] vectors');
 const legacy = CameraPath.fromArray([{ position: { x: 1, y: 2, z: 3 }, easeTime: 3, easeType: 16, name: 'wp' }], 'old');
 ok(legacy.name === 'old' && legacy.interpolation === 'linear', '1.x list: fallback name and linear interpolation');
 ok(legacy.keyframes[0].duration === 3 && legacy.keyframes[0].ease === 'in_out_sine' && legacy.keyframes[0].label === 'wp', '1.x waypoint fields');
+// CameraPathTest::testPitchIsClamped / testEmptyObjectIsAnEmptyPath
+ok(Keyframe.fromArray({ position: [0, 0, 0], pitch: 120 }).pitch === 90, 'pitch clamped when loading JSON');
+ok(new Keyframe(vec(0, 0, 0), { pitch: -200 }).pitch === -90, 'pitch clamped by the Keyframe constructor');
+for (const empty of ['{}', '[]']) {
+	const emptyPath = CameraPath.fromJson(empty, 'empty');
+	ok(emptyPath.keyframes.length === 0 && emptyPath.name === 'empty' && emptyPath.interpolation === 'catmull_rom', `"${empty}" is an empty path, not a 1.x waypoint list`);
+}
 ok(Interpolation.fromString('smooth') === 'catmull_rom' && Interpolation.fromString('cut') === 'step', 'interpolation aliases');
 ok(PlaybackMode.fromString('native') === 'keyframe', 'playback mode aliases');
 let threw = false;
@@ -235,6 +244,15 @@ near(fromReplay.keyframes[3].duration, 0.2, 'last keyframe duration (24 - 20) / 
 const pigPath = replay.toCameraPath(2, null, 0.25);
 near(pigPath.keyframes[0].position.y, 64 + 0.9 * 0.85, 'entity eye height = height * 0.85');
 ok(replay.findActor('2').name === 'Pig', 'numeric actor names resolve as ids');
+// Replay::decode(): the .replay file is gzip JSON; a damaged one gets a clear message (like "Corrupted replay file")
+{
+	const gz = gzipSync(JSON.stringify({ name: 'gz', actors: [{ id: 1, kind: 'player', name: 'Alex' }], frames: [{ t: 0, spawn: [1], move: { 1: [0, 64, 0, 0, 0] } }] }));
+	const decoded = await Replay.decode(new Uint8Array(gz), 'fallback');
+	ok(decoded.name === 'gz' && decoded.actors.get(1).name === 'Alex' && decoded.frames.length === 1, 'Replay.decode reads gzip JSON');
+	let message = '';
+	try { await Replay.decode(new Uint8Array(gz.subarray(0, gz.length - 12)), 'fallback'); } catch (e) { message = e.message; }
+	ok(/^Corrupted replay file/.test(message), `damaged .replay file: clear error (got "${message}")`);
+}
 
 // --- Colors.php ---------------------------------------------------------------------------------------------------------------
 ok(JSON.stringify(Colors.parse('f80')) === '[255,136,0]' && JSON.stringify(Colors.parse('black')) === '[0,0,0]' && JSON.stringify(Colors.parse('light blue')) === '[58,179,218]', 'colour parsing');
@@ -284,6 +302,51 @@ ok(HUD_ELEMENTS.join(',') === 'paper_doll,armor,tooltips,touch_controls,crosshai
 	ok(rejected, 'unknown HUD element rejected');
 }
 
+// --- Camera models (modelsim.js ports of src/cinematic/model/*.php through BaseModel::tick()) ----------------------
+{
+	// the viewer stands at 0 64 0 looking south (yaw 0)
+	const world = { entityState: () => ({ feet: vec(0, 64, 0), eyes: vec(0, 64 + EYE_HEIGHT, 0), yaw: 0, pitch: 0 }), getPath: () => null };
+	const run = (type, params, start = null) => {
+		const model = buildModel(type, params, world);
+		const sim = simulateModel(model, world, { start, limit: 12 });
+		return { model, sim, at: (t) => modelPoseAt(sim, model, t, world) };
+	};
+	// CameraMath::orbitPoint(): angle 0 = south (+Z); positive speed = clockwise seen from above with north up
+	const orbit = run('orbit', { center: [0, 70, 0], radius: 10, height: 0, speed: 90, start_angle: 0 });
+	nearVec(orbit.at(0).position, vec(0, 70, 10), 'orbit: angle 0 is south of the centre');
+	nearVec(orbit.at(1).position, vec(-10, 70, 0), 'orbit: positive speed goes south -> west (clockwise)');
+	nearVec(orbit.at(2).position, vec(0, 70, -10), 'orbit: then north');
+	near(norm(orbit.at(0).rotation.yaw), 180, 'orbit: the camera looks at the centre');
+	nearVec(run('orbit', { center: [0, 70, 0], radius: 10, height: 0, speed: 90, start_angle: 0, clockwise: false }).at(1).position, vec(10, 70, 0), 'orbit: clockwise=false goes south -> east');
+	nearVec(run('orbit', { center: [0, 70, 0], radius: 5, height: 2 }, { position: vec(20, 70, 0), rotation: { yaw: 90, pitch: 0 } }).at(0).position, vec(5, 72, 0), 'orbit: starts on the side of the current camera');
+	near(run('orbit', { center: [0, 70, 0], speed: 30, revolutions: 2 }).model.duration, 24, 'orbit: revolutions set the duration');
+	near(run('orbit', { center: [0, 70, 0], speed: 30, revolutions: 2, duration: 3 }).model.duration, 3, 'orbit: duration wins over revolutions');
+	const spiral = run('spiral', { center: [0, 64, 0], speed: 0, start_angle: 0, clear_on_finish: false });
+	ok(spiral.model.duration === 10 && Math.abs(spiral.sim.finishedAt - 10) < 0.06, 'spiral: 10 s by default');
+	nearVec(spiral.at(11).position, vec(0, 76, 12), 'spiral: ends at radius 12, height 12');
+	nearVec(run('follow', { smoothing: 0 }).at(0).position, vec(0, 66, -5), 'follow: 5 blocks behind, 2 above the feet');
+	nearVec(run('shoulder', { smoothing: 0 }).at(0).position, vec(-0.8, 64 + EYE_HEIGHT + 0.2, -2.5), 'shoulder: behind the eyes, right shoulder (west when facing south)');
+	nearVec(run('pov', {}).at(0).position, vec(0, 64 + EYE_HEIGHT, 0), 'pov: at the eyes');
+	const topdown = run('topdown', { target: [0, 64, 0], smoothing: 0 }).at(0);
+	ok(Math.abs(topdown.position.y - (64 + 18 * Math.sin(89.9 * Math.PI / 180))) < 1e-6 && topdown.rotation.pitch === 89.9, 'topdown: 18 blocks above, looking down');
+	const dolly = run('dolly', { from: [0, 70, 0], to: [10, 70, 0], clear_on_finish: false });
+	ok(dolly.model.duration === 5, 'dolly: 5 s by default');
+	nearVec(dolly.at(2.5).position, vec(5, 70, 0), 'dolly: half way at half time (in_out_sine)', 1e-3);
+	nearVec(dolly.at(6).position, vec(10, 70, 0), 'dolly: ends at "to"');
+	ok(run('dolly', { from: [0, 70, 0], to: [10, 70, 0] }).at(6).firstPerson === true, 'clear_on_finish: the view goes back to the viewer');
+	nearVec(run('crane', { base: [0, 64, 0], to_height: 8, clear_on_finish: false }).at(6).position, vec(0, 72, 0), 'crane: rises to_height above the base');
+	threw = false;
+	try { buildModel('dolly', { from: [0, 64, 0] }, world); } catch (e) { threw = /Missing required parameter "to"/.test(e.message); }
+	ok(threw, 'dolly: "to" is required');
+	threw = false;
+	try { buildModel('spiral', { ease: 'wobbly' }, world); } catch { threw = true; }
+	ok(threw, 'spiral: unknown ease rejected');
+	// ModelAction::expectedDuration(): only models that can be created without a viewer count their own length
+	near(Cutscene.eventDuration({ type: 'model', data: { model: 'dolly', params: { from: [0, 64, 0], to: [5, 64, 0] } } }), 5, 'cutscene: dolly between points counts 5 s');
+	near(Cutscene.eventDuration({ type: 'model', data: { model: 'dolly', params: { from: [0, 64, 0], to: [5, 64, 0], look_at: '@self' } } }), 0, 'cutscene: dolly looking at @self counts 0 s');
+	near(Cutscene.eventDuration({ type: 'model', data: { model: 'spiral', params: { center: [0, 64, 0] } } }), 10, 'cutscene: spiral around a point counts 10 s');
+}
+
 // --- Plugin generator -----------------------------------------------------------------------------------------------
 {
 	const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -303,6 +366,11 @@ ok(HUD_ELEMENTS.join(',') === 'paper_doll,armor,tooltips,touch_controls,crosshai
 	ok(php.includes('namespace someone\\mycams;') && php.includes('$this->playPath("intro_path", $player, PlaybackMode::SMOOTH);') && !php.includes('Listener'), 'Main.php');
 	ok(validatePlugin({ ...config, namespace: 'pocketmine\\test' }).some((p) => p.level === 'error'), 'pocketmine namespace rejected');
 	ok(validatePlugin({ ...config, triggers: [{ ...config.triggers[0], command: 'Bad Command' }] }).some((p) => p.level === 'error'), 'bad command rejected');
+	// plugin.yml goes through yaml_parse(): "Yes" / "on" would become booleans, "123" an integer array key
+	const yesYml = pluginYml({ ...config, name: 'Yes', triggers: [{ ...config.triggers[0], command: 'on' }, { ...config.triggers[0], command: '1v1' }] });
+	ok(yesYml.includes('name: "Yes"') && yesYml.includes('  "on":') && yesYml.includes('  "1v1":') && yesYml.includes('permission: yes.command.on'), 'plugin.yml quotes YAML keywords');
+	ok(validatePlugin({ ...config, triggers: [{ ...config.triggers[0], command: '123' }] }).some((p) => p.level === 'error' && /only a number/.test(p.message)), 'number-only command rejected');
+	ok(validatePlugin({ ...config, assets: [{ kind: 'path', name: 'intro_path', data: {} }] }).some((p) => p.level === 'error' && /no keyframes/.test(p.message)), 'empty path rejected (playPath() would throw)');
 }
 
 console.log(`${checks - failures}/${checks} checks passed`);

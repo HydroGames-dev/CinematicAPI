@@ -247,17 +247,18 @@ export function downloadText(filename, text, mime = 'application/json') {
 }
 
 /** Opens the file picker. Resolves with the File (or null when cancelled). */
-export function pickFile(accept = '') {
+export function pickFile(accept = '', { multiple = false } = {}) {
 	return new Promise((resolve) => {
-		const input = el('input', { type: 'file', accept, style: { display: 'none' } });
-		input.addEventListener('change', () => { resolve(input.files[0] ?? null); input.remove(); });
-		input.addEventListener('cancel', () => { resolve(null); input.remove(); });
+		// with `multiple`: resolves with an array of Files (empty when cancelled)
+		const input = el('input', { type: 'file', accept, multiple: multiple ? true : null, style: { display: 'none' } });
+		input.addEventListener('change', () => { resolve(multiple ? [...input.files] : input.files[0] ?? null); input.remove(); });
+		input.addEventListener('cancel', () => { resolve(multiple ? [] : null); input.remove(); });
 		document.body.append(input);
 		input.click();
 	});
 }
 
-/** Makes an element accept dropped files. */
+/** Makes an element accept dropped files: handler(firstFile, allFiles). */
 export function onFileDrop(target, handler) {
 	target.addEventListener('dragover', (e) => {
 		if ([...(e.dataTransfer?.types ?? [])].includes('Files')) {
@@ -271,7 +272,7 @@ export function onFileDrop(target, handler) {
 		const file = e.dataTransfer?.files?.[0];
 		if (file) {
 			e.preventDefault();
-			handler(file);
+			handler(file, [...e.dataTransfer.files]);
 		}
 	});
 }

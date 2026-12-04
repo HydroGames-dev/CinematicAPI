@@ -545,6 +545,7 @@ dialog.modal::backdrop { background: rgba(4, 6, 10, 0.6); backdrop-filter: blur(
 	opacity: 0; transform: translateY(8px);
 	transition: opacity 0.18s, transform 0.18s;
 	max-width: min(560px, calc(100vw - 2rem));
+	overflow-wrap: anywhere; /* long file names */
 }
 .toast.show { opacity: 1; transform: none; }
 .toast-success { border-color: var(--success); }
@@ -627,6 +628,7 @@ details.disclosure > .disclosure-body { padding: 0 0.75rem 0.75rem; }
 	backdrop-filter: blur(4px);
 }
 .overlay-chip .btn, .viewport-overlay .btn { background: color-mix(in srgb, var(--surface) 88%, transparent); }
+.viewport-overlay .btn.active, .viewport-overlay .btn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
 .pip-frame {
 	position: absolute;
 	right: 0.6rem; bottom: 0.6rem;
@@ -640,6 +642,12 @@ details.disclosure > .disclosure-body { padding: 0 0.75rem 0.75rem; }
 .pip-frame .pip-label { position: absolute; top: -1.45rem; right: -2px; background: var(--accent); color: var(--accent-text); font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.45rem; border-radius: 4px 4px 0 0; }
 .hint-bar { font-size: 0.78rem; color: var(--muted); }
 .hint-bar kbd { font-size: 0.72rem; }
+.overlay-chip:empty { display: none; }
+@media (max-width: 600px) {
+	/* phones: the top-left tools would run under the top-right buttons, and the hint under the camera preview */
+	.viewport:has(> .viewport-overlay.top-right) > .viewport-overlay.top-left { top: 2.75rem; }
+	.viewport:has(> .pip-frame:not([hidden])) > .viewport-overlay.bottom-left { max-width: calc(100% - max(160px, 30%) - 1.6rem); }
+}
 
 /* Timeline (editor & replay) */
 .timeline { flex: none; display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.75rem; border-top: 1px solid var(--border); background: var(--surface); flex-wrap: wrap; }

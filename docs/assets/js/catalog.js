@@ -876,7 +876,7 @@ export const COMMANDS = [
 		target(),
 	] },
 	{ id: 'fov', group: 'Camera', usage: 'fov <degrees|reset> [seconds] [player|@a]', permission: 'cinematic.command.camera', description: 'Change the field of view (1-179) or reset it', args: [
-		{ name: 'degrees', type: 'string', required: true, default: '50', help: 'Degrees (1-179) or "reset"' },
+		{ name: 'degrees', type: 'string', required: true, default: '50', min: 1, max: 179, help: 'Degrees (1-179) or "reset"' },
 		{ name: 'seconds', type: 'float', default: 0, min: 0, max: 30 },
 		target(),
 	] },
@@ -911,7 +911,7 @@ export const COMMANDS = [
 	{ id: 'editor duration', group: 'Editor', usage: 'editor duration <seconds>', permission: 'cinematic.command.editor', inGame: true, description: 'Time to reach the selected keyframe', args: [{ name: 'seconds', type: 'float', required: true, default: 2, min: 0, max: 600 }] },
 	{ id: 'editor hold', group: 'Editor', usage: 'editor hold <seconds>', permission: 'cinematic.command.editor', inGame: true, description: 'Time to stay at the selected keyframe', args: [{ name: 'seconds', type: 'float', required: true, default: 1, min: 0, max: 600 }] },
 	{ id: 'editor ease', group: 'Editor', usage: 'editor ease <ease>', permission: 'cinematic.command.editor', inGame: true, description: 'Easing of the selected keyframe', args: [{ name: 'ease', type: 'ease', required: true, default: 'in_out_sine' }] },
-	{ id: 'editor lookat', group: 'Editor', usage: 'editor lookat <x> <y> <z>|here|off', permission: 'cinematic.command.editor', inGame: true, description: 'Aim the selected keyframe at a point', args: [{ name: 'target', type: 'string', required: true, default: 'here', help: '"x y z", "here" or "off"' }] },
+	{ id: 'editor lookat', group: 'Editor', usage: 'editor lookat <x> <y> <z>|here|off', permission: 'cinematic.command.editor', inGame: true, description: 'Aim the selected keyframe at a point', args: [{ name: 'target', type: 'rest', required: true, default: 'here', help: '"x y z", "here" or "off"' }] },
 	{ id: 'editor interpolation', group: 'Editor', usage: 'editor interpolation <catmull_rom|linear|step>', permission: 'cinematic.command.editor', inGame: true, description: 'How keyframes are connected', args: [{ name: 'interpolation', type: 'enum', options: ['catmull_rom', 'linear', 'step'], required: true }] },
 	{ id: 'editor loop', group: 'Editor', usage: 'editor loop <on|off>', permission: 'cinematic.command.editor', inGame: true, description: 'Loop the path', args: [{ name: 'loop', type: 'enum', options: ['on', 'off'], required: true }] },
 	{ id: 'editor speed', group: 'Editor', usage: 'editor speed <blocks/s>', permission: 'cinematic.command.editor', inGame: true, description: 'Retime the path to a constant speed', args: [{ name: 'blocks per second', type: 'float', required: true, default: 4, min: 0.05, max: 200 }] },
@@ -925,7 +925,7 @@ export const COMMANDS = [
 	{ id: 'cutscene info', group: 'Cutscenes', usage: 'cutscene info <name>', permission: 'cinematic.command.cutscene', description: 'Duration and events of a cutscene', args: [{ name: 'name', type: 'name', required: true }] },
 	{ id: 'cutscene reload', group: 'Cutscenes', usage: 'cutscene reload', permission: 'cinematic.command.cutscene', description: 'Reload cutscene files', args: [] },
 
-	{ id: 'replay record', group: 'Replays', usage: 'replay record <name> [radius] [max seconds]', aliases: ['replays'], permission: 'cinematic.command.replay', inGame: true, description: 'Start recording your world (optionally only around you)', args: [
+	{ id: 'replay record', group: 'Replays', usage: 'replay record <name> [radius] [max seconds]', permission: 'cinematic.command.replay', inGame: true, description: 'Start recording your world (optionally only around you)', args: [
 		{ name: 'name', type: 'name', required: true },
 		{ name: 'radius', type: 'float', optional: true, min: 1, max: 10000, help: 'Blocks around you (empty = whole world)' },
 		{ name: 'max seconds', type: 'float', optional: true, min: 1, help: 'Stop automatically' },

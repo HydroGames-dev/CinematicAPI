@@ -40,14 +40,32 @@ function renderList(filter = '') {
 
 $('#command-filter').addEventListener('input', (e) => renderList(e.target.value));
 
+/** Scrolls the (scrollable) command list to the selected command, without scrolling the page. */
+function revealSelected() {
+	const box = listEl.closest('.command-nav');
+	const item = listEl.querySelector('.item.selected');
+	if (!box || !item) return;
+	const offset = item.getBoundingClientRect().top - box.getBoundingClientRect().top;
+	if (offset < 0 || offset + item.offsetHeight > box.clientHeight) box.scrollTop += offset - box.clientHeight / 3;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Form + output
 
-function select(id) {
+/** "path play" <-> "#path-play" */
+const commandHash = (id) => `#${id.replace(' ', '-')}`;
+const commandFromHash = () => {
+	const id = decodeURIComponent(location.hash.slice(1)).replace('-', ' ');
+	return COMMANDS.some((c) => c.id === id) ? id : null;
+};
+
+/** Shows a command. The URL only changes when the user picks one (opening the page keeps the address as it is). */
+function select(id, { updateUrl = true } = {}) {
 	current = COMMANDS.find((c) => c.id === id) ?? COMMANDS[0];
 	store.set('commands.current', current.id);
-	history.replaceState(null, '', `#${encodeURIComponent(current.id.replace(' ', '-'))}`);
+	if (updateUrl && location.hash !== commandHash(current.id)) history.replaceState(null, '', commandHash(current.id));
 	renderList($('#command-filter').value);
+	revealSelected();
 	renderHead();
 	formEl.innerHTML = '';
 	if (current.special === 'model') return modelForm();
@@ -91,11 +109,23 @@ function positionalForm() {
 		if (arg.type === 'enum' && arg.required && arg.default === undefined) values[`a${i}`] = arg.options[0];
 	});
 	if (current.args.length === 0) formEl.append(el('p', { class: 'muted small wide' }, 'This command has no arguments.'));
-	buildForm(formEl, current.args.map(argSpec), values, () => renderOutput(buildPositional(values)));
-	renderOutput(buildPositional(values));
+	const update = () => {
+		const result = buildPositional(values);
+		renderOutput(result, result.note);
+	};
+	buildForm(formEl, current.args.map(argSpec), values, update);
+	update();
 }
 
-/** Positional arguments: earlier optional arguments are filled with their defaults when a later one is set. */
+/** Defaults the plugin computes from other arguments, used when a later argument is set: command id -> {index: fn}. */
+const IMPLIED = {
+	'replay topath': { 2: (v) => (v.a0 && v.a1 ? `${v.a0}_${v.a1}` : null) }, // ReplayCommands: "<replay>_<actor>"
+};
+
+/**
+ * Positional arguments: when a later argument is set, earlier optional ones are filled with their defaults
+ * (arguments cannot be skipped), or with a placeholder and a warning when they have none.
+ */
 function buildPositional(values) {
 	const warnings = [];
 	const parts = [`/cinematic ${current.id}`];
@@ -105,29 +135,39 @@ function buildPositional(values) {
 	};
 	let last = -1;
 	current.args.forEach((arg, i) => { if (present(i) || arg.required) last = i; });
+	let filledSelf = false;
 	for (let i = 0; i <= last; i++) {
 		const arg = current.args[i];
 		let value = values[`a${i}`];
+		let placeholder = false;
 		if (!present(i)) {
-			if (arg.type === 'target') value = '@s';
+			const implied = IMPLIED[current.id]?.[i]?.(values);
+			if (arg.type === 'target') { value = '@s'; filledSelf = true; }
 			else if (arg.default !== undefined && arg.default !== null && arg.default !== '') value = arg.default;
-			else if (arg.required) { warnings.push(`"${arg.name}" is required.`); value = `<${arg.name}>`; }
-			else continue;
+			else if (implied) value = implied;
+			else {
+				warnings.push(arg.required ? `"${arg.name}" is required.` : `"${arg.name}" is needed too: arguments are positional, so the next value would be read as "${arg.name}".`);
+				value = `<${arg.name}>`;
+				placeholder = true;
+			}
 		}
 		if (arg.type === 'hud') {
 			parts.push(...value);
 			continue;
 		}
 		const text = commandValue(value);
-		if (/\s/.test(text) && arg.type !== 'rest') warnings.push(`"${arg.name}" contains spaces: commands split arguments at spaces.`);
-		if (arg.type !== 'string' && arg.type !== 'rest' && arg.type !== 'target' && arg.type !== 'name' && typeof value === 'number') {
-			if (arg.min !== undefined && value < arg.min) warnings.push(`"${arg.name}" is below the minimum (${arg.min}).`);
-			if (arg.max !== undefined && value > arg.max) warnings.push(`"${arg.name}" is above the maximum (${arg.max}).`);
+		if (!placeholder && /\s/.test(text) && arg.type !== 'rest') warnings.push(`"${arg.name}" contains spaces: commands split arguments at spaces.`);
+		// numbers, including numbers typed in text arguments (fov <degrees|reset>)
+		const number = typeof value === 'number' ? value : (arg.type === 'string' && /^-?\d+(?:\.\d+)?$/.test(text) ? Number(text) : null);
+		if (number !== null) {
+			if (arg.min !== undefined && number < arg.min) warnings.push(`"${arg.name}" is below the minimum (${arg.min}).`);
+			if (arg.max !== undefined && number > arg.max) warnings.push(`"${arg.name}" is above the maximum (${arg.max}).`);
 		}
 		parts.push(text);
 	}
-	if (values.a0 === '@s' || Object.values(values).includes('@s')) warnings.push('@s means "me": from the console, use a player name instead.');
-	return { command: parts.join(' ').trim(), warnings };
+	if (Object.values(values).includes('@s')) warnings.push('@s means "me": from the console, use a player name instead.');
+	const note = filledSelf && !warnings.length ? '"player" is @s (you) because a later argument is set: from the console, use a player name instead.' : null;
+	return { command: parts.join(' ').trim(), warnings, note };
 }
 
 function modelForm() {
@@ -142,6 +182,9 @@ function modelForm() {
 	let values = {};
 	const update = () => {
 		const result = modelToCommand(typeSelect.value, values, forInput.value.trim());
+		for (const param of findModel(typeSelect.value).params) {
+			if (param.required && values[param.key] == null) result.warnings.unshift(`"${param.key}" is required.`);
+		}
 		renderOutput(result, `Positions: x,y,z, "here" (your eyes) or ~,~5,~ (relative). Entities: @self, @player:Name or @entity:id.`);
 	};
 	const build = () => {
@@ -172,6 +215,7 @@ function generateForm() {
 		const command = generatorCommand(typeSelect.value, nameInput.value.trim() || '<name>', values, spec.params);
 		const warnings = [];
 		if (!/^[A-Za-z0-9_\-.]{1,64}$/.test(nameInput.value.trim())) warnings.push('The name may only contain letters, digits, _ - . (1-64 characters).');
+		if (typeSelect.value === 'line' && values.to == null) warnings.push('"to" is required (the end of the line).');
 		renderOutput({ command, warnings }, 'Empty positions default to your eyes; you can also type "here" or ~ in game. Edit the result visually in the Path Editor.');
 	};
 	const build = () => {
@@ -209,10 +253,13 @@ $('#perm-table').append(
 $('#all-table').append(
 	el('thead', {}, el('tr', {}, el('th', {}, 'Command'), el('th', {}, 'Permission'), el('th', {}, 'Description'))),
 	el('tbody', {}, COMMANDS.map((c) => el('tr', {},
-		el('td', {}, el('a', { href: `#${c.id.replace(' ', '-')}`, class: 'mono', onclick: (e) => { e.preventDefault(); select(c.id); $('.command-main').scrollIntoView({ behavior: 'smooth' }); } }, `/cinematic ${c.usage}`)),
+		el('td', {}, el('a', { href: commandHash(c.id), class: 'mono', onclick: (e) => { e.preventDefault(); select(c.id); $('.command-main').scrollIntoView({ behavior: 'smooth' }); } }, `/cinematic ${c.usage}`)),
 		el('td', {}, el('code', {}, c.permission)),
 		el('td', {}, c.description, c.inGame ? el('span', { class: 'badge accent', style: { marginLeft: '0.4rem' } }, 'in game') : null)))));
 
 // start with the command from the URL hash, the last used one or "model"
-const fromHash = decodeURIComponent(location.hash.slice(1)).replace('-', ' ');
-select(COMMANDS.some((c) => c.id === fromHash) ? fromHash : store.get('commands.current', 'model'));
+select(commandFromHash() ?? store.get('commands.current', 'model'), { updateUrl: false });
+window.addEventListener('hashchange', () => {
+	const id = commandFromHash();
+	if (id && id !== current.id) select(id, { updateUrl: false });
+});

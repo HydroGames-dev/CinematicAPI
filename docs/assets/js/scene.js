@@ -164,13 +164,33 @@ export function createGround({ cx = 0, cz = 0, y = 64, size = 96 } = {}) {
 	group.add(lines(minor, minorColor, 0.55));
 	group.add(lines(major, majorColor, 0.95));
 
-	// a faint ground plane so the scene does not look empty from below
+	// ground plane with a chunk (16x16) checkerboard: from a camera close to the ground (the in-game preview)
+	// the thin grid lines fade out, the checkerboard still shows the ground, the distance and the direction
+	const groundColor = themeColor('--ground', '#121722');
+	const checker = document.createElement('canvas');
+	checker.width = 2;
+	checker.height = 2;
+	const checkerContext = checker.getContext('2d');
+	checkerContext.fillStyle = `#${groundColor.getHexString()}`;
+	checkerContext.fillRect(0, 0, 2, 2);
+	checkerContext.fillStyle = `#${groundColor.clone().lerp(majorColor, 0.35).getHexString()}`;
+	checkerContext.fillRect(0, 0, 1, 1);
+	checkerContext.fillRect(1, 1, 1, 1);
+	const texture = new THREE.CanvasTexture(checker);
+	texture.colorSpace = THREE.SRGBColorSpace;
+	texture.magFilter = THREE.NearestFilter;
+	texture.wrapS = THREE.RepeatWrapping;
+	texture.wrapT = THREE.RepeatWrapping;
+	// one texel per chunk, aligned to world chunk borders (u runs east from x0, v runs north from z1)
+	texture.repeat.set((x1 - x0) / 32, (z1 - z0) / 32);
+	texture.offset.set(x0 / 32, -z1 / 32);
 	const plane = new THREE.Mesh(
 		new THREE.PlaneGeometry(x1 - x0, z1 - z0),
-		new THREE.MeshBasicMaterial({ color: themeColor('--ground', '#121722'), transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
+		new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }),
 	);
 	plane.rotation.x = -Math.PI / 2;
 	plane.position.set((x0 + x1) / 2, y - 0.01, (z0 + z1) / 2);
+	plane.userData.dispose = () => { texture.dispose(); plane.material.dispose(); };
 	group.add(plane);
 
 	// axis lines through the centre: X red (east), Z blue (south)
@@ -327,4 +347,70 @@ export function frameBox(viewport, min, max) {
 export function paletteColor(index) {
 	const colors = ['#4fc3f7', '#ffb74d', '#81c784', '#f06292', '#ba68c8', '#fff176', '#4db6ac', '#ff8a65', '#9575cd', '#aed581'];
 	return colors[((index % colors.length) + colors.length) % colors.length];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Player figure (model builder, cutscene builder)
+
+/**
+ * Blocky player figure standing at its local origin (feet), facing +Z (yaw 0), with a head that pitches and a name
+ * tag. Place it with placePlayerFigure(). `eyeHeight` is where the eyes are (1.62 for players).
+ */
+export function playerFigure(shirt, label, eyeHeight = 1.62) {
+	const group = new THREE.Group();
+	const material = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
+	const box = (w, h, d, color, x, y, z) => {
+		const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material(color));
+		mesh.position.set(x, y, z);
+		group.add(mesh);
+		return mesh;
+	};
+	box(0.24, 0.75, 0.25, 0x2f3f8f, -0.125, 0.375, 0);
+	box(0.24, 0.75, 0.25, 0x2f3f8f, 0.125, 0.375, 0);
+	box(0.5, 0.72, 0.26, shirt, 0, 1.11, 0);
+	box(0.2, 0.7, 0.24, 0xc99a74, -0.36, 1.1, 0);
+	box(0.2, 0.7, 0.24, 0xc99a74, 0.36, 1.1, 0);
+	const head = new THREE.Group();
+	head.position.set(0, eyeHeight - 0.15, 0);
+	const skull = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), material(0xc99a74));
+	skull.position.set(0, 0.15, 0);
+	const hair = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.14, 0.52), material(0x3b2a1e));
+	hair.position.set(0, 0.36, -0.01);
+	const eyes = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.07, 0.02), material(0x1d2a5a));
+	eyes.position.set(0, 0.16, 0.255);
+	head.add(skull, hair, eyes);
+	group.add(head);
+	group.userData = { head, tag: null, eyeHeight };
+	setPlayerFigureLabel(group, label);
+	return group;
+}
+
+/** Replaces the name tag of a player figure. */
+export function setPlayerFigureLabel(figure, label) {
+	const old = figure.userData.tag;
+	if (old) {
+		figure.remove(old);
+		old.userData.dispose?.();
+	}
+	const tag = textSprite(label, { size: 0.32 });
+	tag.position.set(0, 2.35, 0);
+	tag.layers.mask = old ? old.layers.mask : tag.layers.mask;
+	figure.add(tag);
+	figure.userData.tag = tag;
+}
+
+/**
+ * Puts a player figure at a pose {feet, yaw, pitch}. When the camera at `cameraPosition` is inside the figure's
+ * head (first person, POV), the figure is moved to the helper layer so the in-game view does not see it from inside.
+ */
+export function placePlayerFigure(figure, s, cameraPosition = null) {
+	figure.position.set(s.feet.x, s.feet.y, s.feet.z);
+	figure.rotation.y = (-s.yaw * Math.PI) / 180;
+	figure.userData.head.rotation.x = (Math.max(-89, Math.min(89, s.pitch)) * Math.PI) / 180;
+	const eyes = new THREE.Vector3(s.feet.x, s.feet.y + figure.userData.eyeHeight, s.feet.z);
+	const inside = cameraPosition !== null && eyes.distanceTo(new THREE.Vector3(cameraPosition.x, cameraPosition.y, cameraPosition.z)) < 0.9;
+	if (figure.userData.inside !== inside) {
+		figure.userData.inside = inside;
+		figure.traverse((o) => { o.layers.set(inside ? LAYER_HELPERS : 0); });
+	}
 }

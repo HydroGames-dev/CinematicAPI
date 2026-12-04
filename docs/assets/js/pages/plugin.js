@@ -120,30 +120,48 @@ function refreshFromLibrary() {
 	}
 }
 
-async function uploadFile(file) {
-	if (!file) return;
+/** Adds one uploaded .json file; returns its name, or null (after a toast that says why). */
+async function uploadFile(file, { quiet = false } = {}) {
 	let data;
 	try {
 		data = JSON.parse(await file.text());
 	} catch (e) {
 		toast(`${file.name} is not JSON: ${e.message}`, 'error', 6000);
-		return;
+		return null;
 	}
-	const isCutscene = data && typeof data === 'object' && !Array.isArray(data) && (data.format === Cutscene.FORMAT || Array.isArray(data.events));
+	const isObject = data !== null && typeof data === 'object' && !Array.isArray(data);
+	const isCutscene = isObject && (data.format === Cutscene.FORMAT || Array.isArray(data.events));
+	// a path has keyframes (or is a 1.x waypoint list); anything else (a replay, a config...) would be an empty path
+	const isPath = (Array.isArray(data) && data.length > 0) || (isObject && data.keyframes !== null && typeof data.keyframes === 'object' && Object.keys(data.keyframes).length > 0);
+	if (!isCutscene && !isPath) {
+		toast(isObject && Array.isArray(data.keyframes) ? `${file.name} has no keyframes` : `${file.name} is not a camera path or a cutscene (no keyframes, no events)`, 'error', 6000);
+		return null;
+	}
 	const kind = isCutscene ? 'cutscene' : 'path';
 	const base = file.name.replace(/\.json$/i, '');
 	// the plugin's data folder names paths and cutscenes after the file; fall back to the name inside
 	const name = isValidName(base) ? base : (typeof data?.name === 'string' && isValidName(data.name) ? data.name : null);
 	if (!name) {
 		toast(`Rename ${file.name}: names may only contain letters, digits, _ - .`, 'error', 6000);
-		return;
+		return null;
 	}
-	if (addAsset(kind, name, data, 'upload')) {
-		if (kind === 'cutscene') addReferencedPaths(config.assets.find((a) => assetKey(a) === `cutscene:${name.toLowerCase()}`));
-		toast(`Added the ${kind === 'path' ? 'path' : 'cutscene'} "${name}" from ${file.name}`, 'success');
-		ensureTrigger();
-		changed({ assets: true });
+	const replaced = config.assets.some((a) => assetKey(a) === `${kind}:${name.toLowerCase()}`);
+	if (!addAsset(kind, name, data, 'upload')) return null;
+	if (kind === 'cutscene') addReferencedPaths(config.assets.find((a) => assetKey(a) === `cutscene:${name.toLowerCase()}`));
+	if (!quiet) toast(`${replaced ? 'Replaced' : 'Added'} the ${kind === 'path' ? 'path' : 'cutscene'} "${name}" from ${file.name}`, 'success');
+	return name;
+}
+
+async function uploadFiles(files) {
+	const added = [];
+	for (const file of files) {
+		const name = await uploadFile(file, { quiet: files.length > 1 });
+		if (name) added.push(name);
 	}
+	if (!added.length) return;
+	if (files.length > 1) toast(`Added ${added.length} of ${files.length} files: ${added.join(', ')}`, added.length === files.length ? 'success' : 'info', 5000);
+	ensureTrigger();
+	changed({ assets: true });
 }
 
 function renderLibrarySelect() {
@@ -215,8 +233,8 @@ $('#btn-add-library').addEventListener('click', () => {
 	}
 });
 $('#add-library').addEventListener('change', () => $('#btn-add-library').click());
-$('#btn-upload').addEventListener('click', async () => uploadFile(await pickFile('.json,application/json')));
-onFileDrop($('#assets-card'), uploadFile);
+$('#btn-upload').addEventListener('click', async () => uploadFiles(await pickFile('.json,application/json', { multiple: true })));
+onFileDrop($('#assets-card'), (file, files) => uploadFiles(files));
 
 // ---------------------------------------------------------------------------------------------------------------
 // Plugin info
@@ -247,6 +265,7 @@ function renderInfo() {
 
 function commandFromName(name) {
 	const command = String(name).toLowerCase().replace(/[^a-z0-9_-]/g, '_').replace(/^[_-]+|[_-]+$/g, '').slice(0, 32);
+	if (/^[0-9]+$/.test(command)) return `play_${command}`.slice(0, 32); // a command cannot be only a number
 	return command || 'cinematic_play';
 }
 
@@ -378,7 +397,8 @@ function byteLength(text) {
 }
 
 function formatSize(bytes) {
-	return bytes < 1024 ? `${bytes} B` : `${fmt(bytes / 1024, 1)} KB`;
+	if (bytes < 1024) return `${bytes} B`;
+	return bytes < 1024 * 1024 ? `${fmt(bytes / 1024, 1)} KB` : `${fmt(bytes / 1024 / 1024, 2)} MB`;
 }
 
 let currentProblems = [];

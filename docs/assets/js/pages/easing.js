@@ -107,9 +107,19 @@ function drawCards() {
 	}
 }
 
+const noMatch = el('p', { class: 'muted', hidden: true });
+grid.after(noMatch);
+
 $('#ease-filter').addEventListener('input', (e) => {
-	const query = e.target.value.trim().toLowerCase().replace(/[\s-]+/g, '_');
-	for (const [ease, { card }] of cards) card.hidden = query !== '' && !ease.includes(query) && !Ease.displayName(ease).toLowerCase().includes(e.target.value.trim().toLowerCase());
+	// the same spellings as Ease::fromString(): InOutSine, ease-in-out-sine, "in out sine"...
+	const query = e.target.value.trim().replace(/([a-z])([A-Z])/g, '$1_$2').replace(/[\s-]+/g, '_').toLowerCase().replace(/^ease_?/, '');
+	let shown = 0;
+	for (const [ease, { card }] of cards) {
+		card.hidden = query !== '' && !ease.includes(query);
+		if (!card.hidden) shown++;
+	}
+	noMatch.textContent = `No curve matches "${e.target.value.trim()}".`;
+	noMatch.hidden = shown > 0;
 	drawCards();
 });
 

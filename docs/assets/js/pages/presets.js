@@ -61,6 +61,8 @@ function notes(text = null) {
 }
 
 const save = debounce(() => store.set('presets.builder', values), 300);
+// keep the last edit when the page is left before the debounced save ran
+window.addEventListener('pagehide', () => store.set('presets.builder', values));
 
 function renderForm() {
 	form.innerHTML = '';
