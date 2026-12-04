@@ -223,9 +223,11 @@ A path is played by a `cinematic\path\PathPlayback`, which is a [camera model](c
 | --- | --- | --- | --- |
 | `SMOOTH` (`smooth`) | `server`, `sampled` | The server samples the path every `interval` ticks and the client interpolates between samples. Supports every interpolation, look-at targets, FOV, speed, pause and seek. | Everything (recommended, default). |
 | `KEYFRAME` (`keyframe`) | `keyframes`, `native`, `ease` | One camera instruction per keyframe: when the camera leaves a keyframe, the client is told to ease to the next one with that keyframe's ease. Very few packets, but curves are flattened into straight lines and look-at targets are only exact at the keyframes. With `step` interpolation it cuts at each keyframe. After `seek()`, the camera waits at the new position until the next keyframe departure. | Many viewers, simple straight moves. |
-| `SPLINE` (`spline`) | `client` | Experimental: the whole path is sent once as a native client-side camera spline (sent again on every lap). Smoothest possible motion, but depends on client support and ignores FOV; speed, pause and seek only affect the server-side timeline (callbacks and end), not the client's motion. | Experiments. |
+| `SPLINE` (`spline`) | `client` | Experimental: the whole path is sent once as a native client-side camera spline (sent again on every lap), at the playback speed set when it is sent. Smoothest possible motion, but depends on client support and uses only the first keyframe's FOV; pause, seek and speed changes during playback only affect the server-side timeline (callbacks and end), not the client's motion. | Experiments. |
 
 `PlaybackMode::fromString()` parses the names. In commands: `/cinematic path play <name> [player|@a] [mode] [speed]`.
+
+The [path editor](web-tools.md) on the website previews each mode (the *Preview mode* setting): straight eased moves in keyframe mode, the client spline in spline mode. The model and cutscene builders preview `path` models and path events in their `mode` too.
 
 ## Storing paths (`PathManager`)
 
@@ -274,7 +276,7 @@ The same generators are available as `/cinematic path generate <generator> <name
 
 | Method | Description |
 | --- | --- |
-| `toSplineInstruction(Ease $ease = Ease::LINEAR) : CameraSplineInstruction` | The path as a client-side spline instruction (used by the `spline` playback mode). |
+| `toSplineInstruction(Ease $ease = Ease::LINEAR, float $speed = 1.0) : CameraSplineInstruction` | The path as a client-side spline instruction (used by the `spline` playback mode). `$speed` divides the key times (2.0 = in half the time). Yaws are unwrapped so turns across north take the short way. |
 | `toSplineDefinition() : CameraSplineDefinition` | The path as a named spline definition, for `Camera::sendSplineDefinitions()`. |
 
 ## JSON

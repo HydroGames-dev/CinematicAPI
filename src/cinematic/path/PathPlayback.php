@@ -89,7 +89,10 @@ final class PathPlayback implements CameraModel{
 
 	public function isRunning() : bool{ return $this->running; }
 
-	/** Playback speed multiplier: 2.0 = twice as fast, 0.5 = slow motion. */
+	/**
+	 * Playback speed multiplier: 2.0 = twice as fast, 0.5 = slow motion. In SPLINE mode the client plays the spline at
+	 * the speed set when it is sent (at the start and at each loop).
+	 */
 	public function speed(float $multiplier) : self{
 		$this->speed = max(0.01, $multiplier);
 		return $this;
@@ -206,10 +209,14 @@ final class PathPlayback implements CameraModel{
 
 		$this->sendSample($camera, $this->path->sample(0.0), 0.0);
 		if($this->mode === PlaybackMode::SPLINE){
-			$camera->spline($this->path->toSplineInstruction());
+			$camera->spline($this->path->toSplineInstruction(Ease::LINEAR, $this->speed));
 		}
 		(new PathStartEvent($camera->getPlayer(), $this))->call();
 		$this->fireKeyframes($camera);
+		if($this->mode === PlaybackMode::KEYFRAME){
+			// leave the first keyframe now (or after its hold), not one tick late
+			$this->sendKeyframeDepartures($camera);
+		}
 	}
 
 	public function tick(Camera $camera, float $deltaSeconds) : bool{
@@ -230,7 +237,7 @@ final class PathPlayback implements CameraModel{
 				$this->nextDeparture = 0;
 				$this->loops++;
 				if($this->mode === PlaybackMode::SPLINE){
-					$camera->spline($this->path->toSplineInstruction());
+					$camera->spline($this->path->toSplineInstruction(Ease::LINEAR, $this->speed));
 				}
 			}else{
 				$this->time = $duration;
@@ -276,7 +283,7 @@ final class PathPlayback implements CameraModel{
 			if($keyframe === null){
 				continue;
 			}
-			if($this->mode === PlaybackMode::KEYFRAME && $this->path->getInterpolation() === Interpolation::STEP && $index > 0){
+			if($this->mode === PlaybackMode::KEYFRAME && $this->path->getInterpolation() === Interpolation::STEP && ($index > 0 || $this->loops > 0)){
 				$this->sendSample($camera, $this->path->sample($times[$index]), 0.0);
 			}
 			foreach($this->keyframeListeners as $listener){

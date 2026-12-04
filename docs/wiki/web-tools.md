@@ -2,13 +2,13 @@
 
 The website <https://hydrogames-dev.github.io/CinematicAPI/> has browser tools that read and write the same files and names as the plugin. They run entirely in your browser: nothing is uploaded, and you move files between the website and your server yourself.
 
-The tools share a JavaScript port of the plugin's maths (easing curves, path interpolation, generators, colours and the replay format), so a path previewed on the website is sampled the same way the server plays it.
+The tools share a JavaScript port of the plugin's maths (easing curves, path interpolation, playback modes, generators, camera models, colours and the replay format), so a path previewed on the website moves the way the server plays it. Cameras the game client places itself (the third-person, follow-orbit and fixed-boom presets, entity attach) follow the values documented by Minecraft; what the documentation leaves open (for example the third-person distance) is noted on screen, and blocks never push the preview camera closer.
 
 ## The tools
 
 | Page | What it is for | Produces / reads |
 | --- | --- | --- |
-| [Path editor](https://hydrogames-dev.github.io/CinematicAPI/editor.html) (`editor.html`) | Build camera paths in a 3D view: keyframes, durations, holds, eases, look-at targets, FOV, interpolation and loop. A small preview shows what the in-game camera sees. Also generates orbit, spiral, line, figure-eight and crane paths. Has a local library, undo, share links and a **Download plugin** button. | Path JSON (`paths/<name>.json`), PHP code, commands |
+| [Path editor](https://hydrogames-dev.github.io/CinematicAPI/editor.html) (`editor.html`) | Build camera paths in a 3D view: keyframes, durations, holds, eases, look-at targets, FOV, interpolation and loop. A small preview shows what the in-game camera sees, in the playback mode you choose (smooth, keyframe or spline). Also generates orbit, spiral, line, figure-eight and crane paths. Has a local library, undo, share links and a **Download plugin** button. | Path JSON (`paths/<name>.json`), PHP code, commands |
 | [Cutscene builder](https://hydrogames-dev.github.io/CinematicAPI/cutscene.html) (`cutscene.html`) | Lay out a cutscene timeline (camera shots, models, paths, fades, titles, sounds, commands, teleports…) by dragging events, and drag an event's right edge to change its length. A simulated game screen shows the camera view in 3D with fades, titles, HUD and chat, and problems are listed. | Cutscene JSON (`cutscenes/<name>.json`), PHP code |
 | [Model builder](https://hydrogames-dev.github.io/CinematicAPI/models.html) (`models.html`) | Pick one of the 15 camera model types and its parameters, and watch it run in a 3D simulation using the plugin's own tick logic. | `/cinematic model …` commands, PHP code, cutscene `model` events |
 | [Easing previewer](https://hydrogames-dev.github.io/CinematicAPI/easing.html) (`easing.html`) | Compare the 33 ease curves of `Ease`. | Ease names for JSON, commands and PHP |

@@ -421,7 +421,7 @@ function renderNotes() {
 		let mode = PlaybackMode.SMOOTH;
 		try { mode = PlaybackMode.fromString(p.mode ?? 'smooth'); } catch { /* reported by the preview */ }
 		if (mode === PlaybackMode.KEYFRAME) notes.push('Keyframe mode: one eased move per keyframe, sent when the camera leaves the previous one, so the camera goes in straight lines.');
-		if (mode === PlaybackMode.SPLINE) notes.push('Spline mode: the client plays the spline in the path\'s own duration whatever "speed" is (the plugin still stops after duration / speed) and uses only the first keyframe\'s FOV. Not documented, assumed: a Catmull-Rom curve and rotations blended as sent.');
+		if (mode === PlaybackMode.SPLINE) notes.push('Spline mode: the client plays the spline at "speed" and uses only the first keyframe\'s FOV. Not documented, assumed: a Catmull-Rom curve and rotations blended as sent.');
 	}
 	if (spec.type === 'target' && p.position == null) notes.push('Without "position" the camera stays where your eyes were when the model started.');
 	const box = $('#model-notes');

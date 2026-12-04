@@ -9,6 +9,7 @@ use cinematic\path\CameraPath;
 use cinematic\path\Interpolation;
 use cinematic\path\Keyframe;
 use pocketmine\math\Vector3;
+use pocketmine\network\mcpe\protocol\types\camera\CameraRotationOption;
 use PHPUnit\Framework\TestCase;
 
 final class CameraPathTest extends TestCase{
@@ -245,6 +246,29 @@ final class CameraPathTest extends TestCase{
 		self::assertSame("catmull_rom", $definition->getSplineType());
 		self::assertCount(3, $definition->getControlPoints());
 		self::assertEqualsWithDelta($path->getDuration(), $definition->getTotalTime(), 1e-9);
+	}
+
+	public function testSplineYawsAreUnwrapped() : void{
+		$path = CameraPath::fromArray(["name" => "turn", "loop" => true, "keyframes" => [
+			["position" => [0, 0, 0], "yaw" => 170, "duration" => 1],
+			["position" => [5, 0, 0], "yaw" => -170, "duration" => 1],
+			["position" => [5, 0, 5], "yaw" => -90, "duration" => 1],
+		]], "turn");
+		$yaws = array_map(fn(CameraRotationOption $r) => $r->getValue()->y, $path->toSplineInstruction()->getRotationOptions());
+		// 170 -> 190 (= -170, the short way across 180), on to 270 (= -90), and the loop turns back the short way to 170
+		self::assertEqualsWithDelta([170.0, 190.0, 270.0, 170.0], $yaws, 1e-9);
+	}
+
+	public function testSplineSpeedScalesTheTimes() : void{
+		$path = self::threePointPath(Interpolation::CATMULL_ROM);
+		$normal = $path->toSplineInstruction();
+		$fast = $path->toSplineInstruction(Ease::LINEAR, 2.0);
+		self::assertEqualsWithDelta($path->getDuration() / 2, $fast->getTotalTime(), 1e-9);
+		foreach($fast->getProgressKeyFrames() as $i => $key){
+			self::assertEqualsWithDelta($normal->getProgressKeyFrames()[$i]->getTime() / 2, $key->getTime(), 1e-9);
+			self::assertEqualsWithDelta($normal->getProgressKeyFrames()[$i]->getValue(), $key->getValue(), 1e-9);
+		}
+		self::assertEqualsWithDelta($path->getDuration(), $path->toSplineDefinition()->getTotalTime(), 1e-9, "definitions keep the path's own timing");
 	}
 
 	public function testPitchIsClamped() : void{

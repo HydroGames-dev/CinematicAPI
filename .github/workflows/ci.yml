@@ -84,14 +84,18 @@ jobs:
           node-version: 22
 
       - name: Check JavaScript syntax
+        # as ES modules: a plain "node --check file.js" lets syntax errors in module files through
         run: |
           shopt -s globstar nullglob
           status=0
           for file in docs/**/*.js docs/**/*.mjs; do
             case "$file" in docs/vendor/*|docs/node_modules/*) continue ;; esac
-            node --check "$file" || status=1
+            node --input-type=module --check < "$file" || { echo "::error file=$file::Syntax error"; status=1; }
           done
           exit $status
+
+      - name: Check imports between the website's modules
+        run: node docs/tests/imports.mjs
 
       - name: Website self-test
         run: node docs/tests/selftest.mjs

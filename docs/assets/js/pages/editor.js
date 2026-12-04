@@ -1307,10 +1307,10 @@ function showHelp() {
 		el('p', {}, 'Each keyframe is a camera position with a rotation (or a look-at point). ', el('strong', {}, 'Duration'), ' is the travel time from the previous keyframe, ', el('strong', {}, 'hold'), ' the time the camera stays, and the ', el('strong', {}, 'ease'), ' shapes the arrival. Minecraft directions: yaw 0 = south (+Z), 90 = west, 180 = north (−Z), 270 = east; pitch 90 looks down.'),
 		el('p', {}, el('strong', {}, 'Preview mode'), ' (Path settings) plays the path the way the plugin does in that playback mode: ', el('strong', {}, 'Smooth'), ' follows the curve tick by tick; ',
 			el('strong', {}, 'Keyframe'), ' sends one eased move per keyframe, so the camera goes in straight lines (cuts for a cuts path) and, without a hold, can leave a keyframe up to one tick before reaching it; ',
-			el('strong', {}, 'Spline'), ' hands the client a spline through the keyframes (the client ignores the playback speed and the FOV after the first keyframe). The mode is not saved in the path: choose it when you play (Export → Commands).'),
+			el('strong', {}, 'Spline'), ' hands the client a spline through the keyframes (played at the playback speed; only the first keyframe\'s FOV is used). The mode is not saved in the path: choose it when you play (Export → Commands).'),
 		el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Key'), el('th', {}, 'Action'))),
 			el('tbody', {}, rows.map(([k, a]) => el('tr', {}, el('td', {}, el('kbd', {}, k)), el('td', {}, a)))))),
-		el('p', { class: 'muted small' }, 'Not documented, so assumed in spline mode: the curve is Catmull-Rom (the plugin sends no curve type, so straight-line paths curve too) and rotations blend between the values sent (a turn past north, yaw ±180, goes the long way round).'),
+		el('p', { class: 'muted small' }, 'Not documented, so assumed in spline mode: the curve is Catmull-Rom (the plugin sends no curve type, so straight-line paths curve too) and rotations blend between the values sent (the plugin unwraps the yaws so turns take the short way).'),
 		el('p', { class: 'muted small' }, 'Your work is saved automatically in this browser. The camera preview treats the FOV as vertical; the game may frame slightly differently on very wide screens.')));
 }
 

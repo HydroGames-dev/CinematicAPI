@@ -471,10 +471,15 @@ final class CameraPath{
 	// ------------------------------------------------------------------------------------------------------------
 	// Native spline export (experimental client feature)
 
-	public function toSplineInstruction(Ease $ease = Ease::LINEAR) : CameraSplineInstruction{
-		[$curve, $progress, $rotations] = $this->buildSplineData();
+	/**
+	 * The path as a native client spline. With $speed the client plays it that much faster (2.0 = in half the time),
+	 * like PathPlayback::speed(): the client cannot change the speed of a spline it is already playing.
+	 */
+	public function toSplineInstruction(Ease $ease = Ease::LINEAR, float $speed = 1.0) : CameraSplineInstruction{
+		$speed = max(0.01, $speed);
+		[$curve, $progress, $rotations] = $this->buildSplineData(1.0 / $speed);
 		return new CameraSplineInstruction(
-			$this->getDuration(),
+			$this->getDuration() / $speed,
 			$ease->toProtocol(),
 			$curve,
 			array_map(fn(array $p) => new CameraProgressOption($p[0], $p[1], $p[2]->toProtocol()), $progress),
@@ -497,36 +502,44 @@ final class CameraPath{
 	}
 
 	/**
+	 * Curve points, progress keys [value, time, ease] and rotation keys [(pitch, yaw, 0), time, ease].
+	 * Yaws are unwrapped (350 -> 370 instead of 350 -> 10) because the client blends the raw values: without it a
+	 * turn across yaw 180 / -180 would spin the long way round. $timeScale multiplies every key time.
+	 *
 	 * @return array{list<Vector3>, list<array{float, float, Ease}>, list<array{Vector3, float, Ease}>}
 	 */
-	private function buildSplineData() : array{
+	private function buildSplineData(float $timeScale = 1.0) : array{
 		$count = count($this->keyframes);
 		$curve = array_map(fn(Keyframe $k) => $k->getPosition(), $this->keyframes);
-		if($this->loop && $count > 1){
+		$closes = $this->loop && $count > 1;
+		if($closes){
 			$curve[] = $this->keyframes[0]->getPosition();
 		}
+		$yaws = array_map(fn(Keyframe $k) => $k->getRotation()->yaw, $this->keyframes);
+		if($closes){
+			$yaws[] = $yaws[0];
+		}
+		$yaws = CameraMath::unwrapAngles($yaws);
 		$segments = max(1, count($curve) - 1);
 		$progress = [];
 		$rotations = [];
 		$t = 0.0;
 		foreach($this->keyframes as $index => $keyframe){
 			$value = $index / $segments;
-			$rotation = $keyframe->getRotation();
-			$rotationVector = new Vector3($rotation->pitch, $rotation->yaw, 0.0);
-			$progress[] = [$value, $t, $keyframe->getEase()];
-			$rotations[] = [$rotationVector, $t, $keyframe->getEase()];
+			$rotationVector = new Vector3($keyframe->getRotation()->pitch, $yaws[$index], 0.0);
+			$progress[] = [$value, $t * $timeScale, $keyframe->getEase()];
+			$rotations[] = [$rotationVector, $t * $timeScale, $keyframe->getEase()];
 			if($keyframe->getHold() > 0){
 				$t += $keyframe->getHold();
-				$progress[] = [$value, $t, Ease::LINEAR];
-				$rotations[] = [$rotationVector, $t, Ease::LINEAR];
+				$progress[] = [$value, $t * $timeScale, Ease::LINEAR];
+				$rotations[] = [$rotationVector, $t * $timeScale, Ease::LINEAR];
 			}
 			$t += $this->getSegmentDuration($index);
 		}
-		if($this->loop && $count > 1){
+		if($closes){
 			$first = $this->keyframes[0];
-			$rotation = $first->getRotation();
-			$progress[] = [1.0, $t, $first->getEase()];
-			$rotations[] = [new Vector3($rotation->pitch, $rotation->yaw, 0.0), $t, $first->getEase()];
+			$progress[] = [1.0, $t * $timeScale, $first->getEase()];
+			$rotations[] = [new Vector3($first->getRotation()->pitch, $yaws[$count], 0.0), $t * $timeScale, $first->getEase()];
 		}
 		return [array_values($curve), $progress, $rotations];
 	}

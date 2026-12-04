@@ -134,7 +134,7 @@ The website and wiki are the static files in `docs/` (no build step). Any of the
 | Deploy from a branch | `/docs` | Same address, published by GitHub on every push. |
 | Deploy from a branch | `/ (root)` | `https://hydrogames-dev.github.io/CinematicAPI/docs/`. The root `index.html` and `404.html` forward visitors and old links there. |
 
-To try it locally, serve the folder over HTTP (the pages are ES modules): `python3 -m http.server -d docs 8000`, then open <http://localhost:8000/>. `node docs/tests/selftest.mjs` checks the JavaScript port of the plugin's maths and formats.
+To try it locally, serve the folder over HTTP (the pages are ES modules): `python3 -m http.server -d docs 8000`, then open <http://localhost:8000/>. `node docs/tests/selftest.mjs` checks the JavaScript port of the plugin's maths and formats, and `node docs/tests/imports.mjs` that every import between the site's modules exists.
 
 ## License
 

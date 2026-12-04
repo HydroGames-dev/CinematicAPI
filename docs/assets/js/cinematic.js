@@ -761,31 +761,36 @@ export class CameraPath {
 	 * again when looping), progress keys {value, time, ease} and rotation keys {pitch, yaw, time, ease}. A hold adds
 	 * a second key with the same value at its end (linear).
 	 */
-	buildSplineData() {
+	buildSplineData(timeScale = 1.0) {
 		const count = this.keyframes.length;
 		const curve = this.keyframes.map((k) => vecCopy(k.position));
-		if (this.loop && count > 1) curve.push(vecCopy(this.keyframes[0].position));
+		const closes = this.loop && count > 1;
+		if (closes) curve.push(vecCopy(this.keyframes[0].position));
+		// unwrapped yaws (350 -> 370, not 350 -> 10): the client blends the raw values
+		const rawYaws = this.keyframes.map((k) => k.getRotation().yaw);
+		if (closes) rawYaws.push(rawYaws[0]);
+		const yaws = CameraMath.unwrapAngles(rawYaws);
 		const segments = Math.max(1, curve.length - 1);
 		const progress = [];
 		const rotations = [];
 		let t = 0.0;
 		this.keyframes.forEach((keyframe, index) => {
 			const value = index / segments;
-			const { yaw, pitch } = keyframe.getRotation();
-			progress.push({ value, time: t, ease: keyframe.ease });
-			rotations.push({ pitch, yaw, time: t, ease: keyframe.ease });
+			const { pitch } = keyframe.getRotation();
+			const yaw = yaws[index];
+			progress.push({ value, time: t * timeScale, ease: keyframe.ease });
+			rotations.push({ pitch, yaw, time: t * timeScale, ease: keyframe.ease });
 			if (keyframe.hold > 0) {
 				t += keyframe.hold;
-				progress.push({ value, time: t, ease: Ease.LINEAR });
-				rotations.push({ pitch, yaw, time: t, ease: Ease.LINEAR });
+				progress.push({ value, time: t * timeScale, ease: Ease.LINEAR });
+				rotations.push({ pitch, yaw, time: t * timeScale, ease: Ease.LINEAR });
 			}
 			t += this.getSegmentDuration(index);
 		});
-		if (this.loop && count > 1) {
+		if (closes) {
 			const first = this.keyframes[0];
-			const { yaw, pitch } = first.getRotation();
-			progress.push({ value: 1.0, time: t, ease: first.ease });
-			rotations.push({ pitch, yaw, time: t, ease: first.ease });
+			progress.push({ value: 1.0, time: t * timeScale, ease: first.ease });
+			rotations.push({ pitch: first.getRotation().pitch, yaw: yaws[count], time: t * timeScale, ease: first.ease });
 		}
 		return { curve, progress, rotations };
 	}
@@ -923,15 +928,15 @@ const PLAYBACK_TICK = 0.05; // BaseModel::TICK_SECONDS, the server tick
  *    follows path.sample(t * speed).
  *  - keyframe: PathPlayback's ticks are replayed: a cut to the first keyframe, then one eased "set" per keyframe,
  *    sent on the first tick at or after the time the camera leaves the previous keyframe, with the arriving
- *    keyframe's ease and the segment duration (speed applied). The client eases from wherever the camera is, so
- *    without a hold an ease is cut short by up to one tick: positions move in straight lines, yaw and pitch are
- *    interpolated as sent (PathPlayback keeps the yaw continuous for that) and the FOV runs on its own channel.
- *    Step paths cut on the tick each keyframe is reached.
+ *    keyframe's ease and the segment duration (speed applied); the first keyframe is left on the start tick. The
+ *    client eases from wherever the camera is: positions move in straight lines, yaw and pitch are interpolated as
+ *    sent (PathPlayback keeps the yaw continuous for that) and the FOV runs on its own channel.
+ *    Step paths cut on the tick each keyframe is reached (and back to the first one when a loop wraps).
  *  - spline: a cut to the first sample, then the client plays CameraPath::toSplineInstruction() (buildSplineData()):
  *    progress and rotation keys are eased with the key they arrive at, and the progress (0..1) is a position on a
- *    uniform Catmull-Rom curve through the keyframes. The client plays it in getDuration() seconds whatever the
- *    speed (the instruction has no speed); the server sends it again when a loop wraps and stops after
- *    getDuration() / speed. Only the first keyframe's FOV is applied (the cut).
+ *    uniform Catmull-Rom curve through the keyframes, with unwrapped yaws. It is sent with the playback speed (key
+ *    times / speed), again when a loop wraps, and the server stops after getDuration() / speed. Only the first
+ *    keyframe's FOV is applied (the cut).
  * When a playback that changed the FOV stops, the FOV eases back to the player's own in 0.3 s (PathPlayback::stop()).
  * The last pose stays after the end (cutscenes; models clear the camera, see modelsim.js).
  *
@@ -995,7 +1000,8 @@ export class PathPlaybackPreview {
 			const starts = this.sim.splines;
 			let start = starts[0];
 			for (const s of starts) if (s <= t + 1.0e-9) start = s;
-			return { ...this.splinePose(Math.min(t - start, this.duration)), fov };
+			// the spline is sent with the playback speed (toSplineInstruction(ease, speed)): key times / speed
+			return { ...this.splinePose(Math.min((t - start) * this.speed, this.duration)), fov };
 		}
 		const pose = this.setPoseAt(t);
 		return { position: pose.position, rotation: pose.rotation, fov };
@@ -1036,10 +1042,11 @@ export class PathPlaybackPreview {
 		const path = this.path;
 		let sim = this.sim;
 		if (sim === null) {
-			sim = this.sim = { tick: 0, time: 0.0, nextKeyframe: 0, nextDeparture: 0, lastYaw: null, lastFov: null, fovChanged: false, done: false, sets: [], fovs: [], splines: [] };
+			sim = this.sim = { tick: 0, time: 0.0, nextKeyframe: 0, nextDeparture: 0, loops: 0, lastYaw: null, lastFov: null, fovChanged: false, done: false, sets: [], fovs: [], splines: [] };
 			this.sendSample(0.0, path.sample(0.0), 0.0);
 			if (this.mode === PlaybackMode.SPLINE) sim.splines.push(0.0);
 			this.fireKeyframes(0.0);
+			if (this.mode === PlaybackMode.KEYFRAME) this.sendKeyframeDepartures(0.0);
 		}
 		while (!sim.done && sim.tick < this.maxTicks && (sim.tick + 1) * PLAYBACK_TICK <= t + 1.0e-9) {
 			const now = ++sim.tick * PLAYBACK_TICK;
@@ -1050,6 +1057,7 @@ export class PathPlaybackPreview {
 					sim.time = fmod(sim.time, this.duration);
 					sim.nextKeyframe = 0;
 					sim.nextDeparture = 0;
+					sim.loops++;
 					if (this.mode === PlaybackMode.SPLINE) sim.splines.push(now);
 				} else {
 					sim.time = this.duration;
@@ -1070,7 +1078,7 @@ export class PathPlaybackPreview {
 		const sim = this.sim;
 		while (sim.nextKeyframe < this.times.length && sim.time >= this.times[sim.nextKeyframe]) {
 			const index = sim.nextKeyframe++;
-			if (this.mode === PlaybackMode.KEYFRAME && this.path.interpolation === Interpolation.STEP && index > 0) {
+			if (this.mode === PlaybackMode.KEYFRAME && this.path.interpolation === Interpolation.STEP && (index > 0 || sim.loops > 0)) {
 				this.sendSample(now, this.path.sample(this.times[index]), 0.0);
 			}
 		}

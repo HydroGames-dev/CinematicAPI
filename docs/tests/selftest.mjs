@@ -452,22 +452,24 @@ ok(HUD_ELEMENTS.join(',') === 'paper_doll,armor,tooltips,touch_controls,crosshai
 	ok(onLines(keyframe.curvePoints(8), [a, b, c]), 'keyframe mode: the drawn curve is straight lines');
 	nearVec(keyframe.poseAt(0.25 + 1).position, CameraMath.lerpVector(a, b, Ease.apply('in_out_sine', 0.5)), 'keyframe mode: the arriving keyframe\'s ease, from the departure tick');
 	nearVec(keyframe.poseAt(10).position, c, 'keyframe mode: ends on the last keyframe');
-	// without holds the departures come a tick late (PathPlayback sends the first one on tick 1)
+	// without holds the first keyframe is left at once (PathPlayback::start() sends the first departure)
 	const straight = CameraPath.create('straight').setInterpolation('linear').point(a, 0, 0, 0).point(b, 90, 0, 2).point(c, 180, 0, 2);
 	const lagging = new PathPlaybackPreview(straight, 'keyframe');
-	nearVec(lagging.poseAt(0.05).position, a, 'keyframe mode: the first ease starts on tick 1');
-	nearVec(lagging.poseAt(1.05).position, vec(5, 70, 0), 'keyframe mode: halfway one second after the departure');
+	nearVec(lagging.poseAt(0.05).position, vec(0.25, 70, 0), 'keyframe mode: the first ease starts at once');
+	nearVec(lagging.poseAt(1).position, vec(5, 70, 0), 'keyframe mode: halfway one second after the departure');
 	ok(vecDistance(lagging.poseAt(2).position, b) <= 0.25 + 1e-9, 'keyframe mode without holds: misses the keyframe by at most one tick of travel');
 	near(lagging.finishedAt, 4.05, 'keyframe mode: stops on the tick the playback time reaches the duration');
-	near(new PathPlaybackPreview(straight, 'keyframe', { speed: 2 }).poseAt(0.55).position.x, 5, 'keyframe mode: speed 2 halves the eases');
+	near(new PathPlaybackPreview(straight, 'keyframe', { speed: 2 }).poseAt(0.5).position.x, 5, 'keyframe mode: speed 2 halves the eases');
 	const spin = CameraPath.create('spin').setInterpolation('linear').point(a, 170, 0, 0).point(b, -170, 0, 2);
-	near(new PathPlaybackPreview(spin, 'keyframe').poseAt(1.05).rotation.yaw, 180, 'keyframe mode: the yaw is sent continuous (never the long way)');
+	near(new PathPlaybackPreview(spin, 'keyframe').poseAt(1).rotation.yaw, 180, 'keyframe mode: the yaw is sent continuous (never the long way)');
 	const cuts = new PathPlaybackPreview(CameraPath.create('cuts').setInterpolation('step').point(a, 0, 0, 0).point(b, 0, 0, 1).point(c, 0, 0, 1), 'keyframe');
 	ok(vecDistance(cuts.poseAt(0.95).position, a) < 1e-9 && vecDistance(cuts.poseAt(1).position, b) < 1e-9 && vecDistance(cuts.poseAt(2).position, c) < 1e-9, 'keyframe mode, step path: cuts on the tick each keyframe is reached');
+	const loopingCuts = new PathPlaybackPreview(CameraPath.create('cuts').setInterpolation('step').setLoop(true).point(a, 0, 0, 1).point(b, 0, 0, 1).point(c, 0, 0, 1), 'keyframe');
+	ok(vecDistance(loopingCuts.poseAt(2.95).position, c) < 1e-9 && vecDistance(loopingCuts.poseAt(3.05).position, a) < 1e-9, 'keyframe mode, looping step path: cuts back to the first keyframe when the loop wraps');
 	const zoom = CameraPath.create('zoom').setInterpolation('linear').point(a, 0, 0, 0).point(b, 0, 0, 2);
 	zoom.keyframes[1].fov = 30;
 	const zooming = new PathPlaybackPreview(zoom, 'keyframe');
-	ok(zooming.poseAt(0).fov === null && Math.abs(zooming.poseAt(1.05).fov - 50) < 1e-9, 'keyframe mode: the FOV eases with the keyframe (from the player\'s 70)');
+	ok(Math.abs(zooming.poseAt(1).fov - 50) < 1e-9, 'keyframe mode: the FOV eases with the keyframe (from the player\'s 70)');
 	ok(zooming.poseAt(2.1).fov > 31 && zooming.poseAt(2.35).fov === null, 'keyframe mode: the FOV goes back in 0.3 s when the playback stops');
 	near(new PathPlaybackPreview(zoom, 'smooth').poseAt(1).fov, 50, 'smooth mode: path.sample() FOV');
 	// spline mode: CameraPath::buildSplineData() played by the client
@@ -486,7 +488,10 @@ ok(HUD_ELEMENTS.join(',') === 'paper_doll,armor,tooltips,touch_controls,crosshai
 	ok([0.3, 1, 1.7, 3.3, 6.1].every((t) => vecDistance(spline.poseAt(t).position, smooth.poseAt(t).position) < 1e-9), 'spline mode: a Catmull-Rom path follows the same curve as smooth mode');
 	nearVec(spline.poseAt(7.25).position, vec(0, 75, 10), 'spline mode: holds stay on the keyframe');
 	const fast = new PathPlaybackPreview(curve, 'spline', { speed: 2 });
-	ok(vecDistance(fast.poseAt(1).position, spline.poseAt(1).position) < 1e-9 && fast.finishedAt < 3.85, 'spline mode: the client ignores the speed; the server stops after duration / speed');
+	ok(vecDistance(fast.poseAt(0.5).position, spline.poseAt(1).position) < 1e-9 && fast.finishedAt < 3.85, 'spline mode: the spline is sent with the speed; the server stops after duration / speed');
+	const turn = CameraPath.create('turn').setInterpolation('linear').point(a, 170, 0, 0).point(b, -170, 0, 2);
+	near(new PathPlaybackPreview(turn, 'spline').poseAt(1).rotation.yaw, 180, 'spline mode: yaws are unwrapped (170 to -170 turns through 180, not 0)');
+	ok(turn.buildSplineData(0.5).progress[1].time === 1, 'buildSplineData: the time scale multiplies the key times');
 	const lines = new PathPlaybackPreview(straight, 'spline');
 	ok(lines.curvePoints(8).some((p) => p.z < -1e-3), 'spline mode: the instruction has no curve type, straight paths are drawn as Catmull-Rom');
 	const circle = new PathPlaybackPreview(curve.copy().setLoop(true), 'spline');
@@ -499,7 +504,7 @@ ok(HUD_ELEMENTS.join(',') === 'paper_doll,armor,tooltips,touch_controls,crosshai
 	ok(model.mode === 'keyframe' && sim.finishedAt === model.playback.finishedAt, 'path model: keyframe mode, stops on PathPlayback\'s last tick');
 	const keyframeModel = buildModel('path', { path: 'straight', mode: 'keyframe' }, modelWorld);
 	const smoothModel = buildModel('path', { path: 'straight' }, modelWorld);
-	ok(vecDistance(modelPoseAt(simulateModel(keyframeModel, modelWorld), keyframeModel, 0.05, modelWorld).position, a) < 1e-9 && modelPoseAt(simulateModel(smoothModel, modelWorld), smoothModel, 0.05, modelWorld).position.x > 0.2, 'path model: keyframe mode waits for the departure tick, smooth mode moves at once');
+	ok(modelPoseAt(simulateModel(keyframeModel, modelWorld), keyframeModel, 0.05, modelWorld).position.x > 0.2 && modelPoseAt(simulateModel(smoothModel, modelWorld), smoothModel, 0.05, modelWorld).position.x > 0.2, 'path model: keyframe and smooth modes both leave the first keyframe at once');
 	ok(modelPoseAt(sim, model, sim.finishedAt + 0.1, modelWorld).firstPerson === true, 'path model: the view goes back when it ends');
 	threw = false;
 	try { buildModel('path', { path: 'held', mode: 'zigzag' }, modelWorld); } catch (e) { threw = /Unknown playback mode/.test(e.message); }
