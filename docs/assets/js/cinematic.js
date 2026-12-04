@@ -661,7 +661,10 @@ export class CameraPath {
 	}
 
 	segmentSample(from, to, local) {
-		if (this.interpolation === Interpolation.STEP) return this.keyframeSample(from, local);
+		if (this.interpolation === Interpolation.STEP) {
+			// cut to the next keyframe once its arrival time is reached
+			return local >= 1.0 ? this.keyframeSample(to, 0.0) : this.keyframeSample(from, local);
+		}
 		const a = this.keyframes[from];
 		const b = this.keyframes[to];
 		const u = Ease.apply(b.ease, local);

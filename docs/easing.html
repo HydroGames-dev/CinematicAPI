@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Easing curves · CinematicAPI</title>
+	<meta name="description" content="Every camera ease supported by CinematicAPI and the Bedrock camera, plotted, animated and comparable.">
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="assets/css/main.css">
+	<link rel="stylesheet" href="assets/css/pages.css">
+	<script>
+		(function () { try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+	</script>
+	<script type="module" src="assets/js/pages/easing.js"></script>
+</head>
+<body>
+	<header id="site-header" class="site-header"></header>
+	<main id="main" tabindex="-1">
+		<div class="container">
+			<div class="page-head">
+				<h1>Easing curves</h1>
+				<p class="lead">Eases shape how the camera moves between two states: path keyframes, shots, FOV changes and camera models. The plugin evaluates them with <code>Ease::apply()</code>; the same curves are sent to the client for native transitions.</p>
+			</div>
+
+			<section class="ease-compare card" aria-labelledby="compare-heading">
+				<div class="row between">
+					<h2 id="compare-heading">Compare</h2>
+					<div class="row gap-sm">
+						<label class="inline-field">Duration
+							<select id="ease-duration"><option value="0.75">0.75 s</option><option value="1.5" selected>1.5 s</option><option value="3">3 s</option></select>
+						</label>
+						<button class="btn btn-sm btn-primary" type="button" id="ease-play">▶ Animate</button>
+						<button class="btn btn-sm" type="button" id="ease-clear">Clear selection</button>
+					</div>
+				</div>
+				<div class="compare-body">
+					<canvas id="compare-canvas" width="640" height="400" role="img" aria-label="Selected ease curves: progress over time"></canvas>
+					<div class="compare-side">
+						<ul id="compare-legend" class="legend"></ul>
+						<div id="compare-tracks" class="tracks" aria-hidden="true"></div>
+						<p class="muted small">Select up to 5 curves below. The tracks show how a camera would move with each ease over the same time.</p>
+					</div>
+				</div>
+			</section>
+
+			<section class="section" aria-labelledby="all-heading">
+				<div class="row between">
+					<h2 id="all-heading">All curves</h2>
+					<label class="inline-field"><span class="sr-only">Filter</span><input type="search" id="ease-filter" placeholder="Filter, e.g. sine" style="width:14em"></label>
+				</div>
+				<div class="ease-grid" id="ease-grid"></div>
+			</section>
+
+			<section class="section">
+				<h2>Using eases</h2>
+				<div class="card-grid usage">
+					<div class="card"><h3>PHP</h3><div id="usage-php"></div></div>
+					<div class="card"><h3>JSON</h3><div id="usage-json"></div></div>
+					<div class="card"><h3>Commands</h3><div id="usage-cmd"></div></div>
+				</div>
+				<p class="muted small">Names are forgiving: <code>in_out_sine</code>, <code>InOutSine</code>, <code>ease-in-out-sine</code> and <code>in out sine</code> all work. Old 1.x files may store the ease as a number (its position in the list above).</p>
+			</section>
+		</div>
+	</main>
+</body>
+</html>

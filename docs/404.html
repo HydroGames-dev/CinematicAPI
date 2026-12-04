@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Page not found · CinematicAPI</title>
+	<meta name="robots" content="noindex">
+	<script>
+		// GitHub Pages serves this file for any missing URL, at any depth: point relative URLs at the site root
+		(function () {
+			var segments = location.pathname.split('/').filter(Boolean);
+			var root = /\.github\.io$/.test(location.hostname) && segments.length ? '/' + segments[0] + '/' : '/';
+			var base = document.createElement('base');
+			base.href = root;
+			document.head.appendChild(base);
+			try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {}
+		})();
+	</script>
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="assets/css/main.css">
+	<link rel="stylesheet" href="assets/css/pages.css">
+	<script type="module" src="assets/js/pages/notfound.js"></script>
+</head>
+<body>
+	<header id="site-header" class="site-header"></header>
+	<main id="main" tabindex="-1">
+		<div class="container narrow notfound">
+			<p class="eyebrow">404</p>
+			<h1>This shot is out of frame</h1>
+			<p class="lead">The page you asked for does not exist (any more). It may have moved when the site was reorganised.</p>
+			<p id="suggestion"></p>
+			<div class="row">
+				<a class="btn btn-primary" href="index.html">Home</a>
+				<a class="btn" href="wiki.html">Wiki</a>
+				<a class="btn" href="editor.html">Path Editor</a>
+			</div>
+		</div>
+	</main>
+</body>
+</html>

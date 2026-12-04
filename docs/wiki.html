@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Wiki · CinematicAPI</title>
+	<meta name="description" content="CinematicAPI documentation: installation, camera API, paths, cutscenes, camera models, replays, commands and file formats.">
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="assets/css/main.css">
+	<link rel="stylesheet" href="assets/css/pages.css">
+	<script>
+		(function () { try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+	</script>
+	<script type="module" src="assets/js/pages/wiki.js"></script>
+</head>
+<body>
+	<header id="site-header" class="site-header"></header>
+	<main id="main" tabindex="-1">
+		<div class="wiki-layout">
+			<aside class="wiki-sidebar" aria-label="Wiki pages">
+				<div class="wiki-search">
+					<label class="sr-only" for="wiki-search">Search the wiki</label>
+					<input type="search" id="wiki-search" placeholder="Search the wiki" autocomplete="off">
+				</div>
+				<div id="wiki-results" class="wiki-results" hidden aria-live="polite"></div>
+				<nav id="wiki-nav" class="wiki-nav" aria-label="Wiki contents"></nav>
+			</aside>
+			<article id="wiki-article" class="wiki-article md" aria-live="polite">
+				<p class="muted">Loading…</p>
+			</article>
+			<aside class="wiki-toc" aria-label="On this page">
+				<div id="wiki-toc"></div>
+			</aside>
+		</div>
+	</main>
+</body>
+</html>

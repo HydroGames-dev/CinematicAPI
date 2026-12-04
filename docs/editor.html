@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Path Editor · CinematicAPI</title>
+	<meta name="description" content="3D camera path editor for CinematicAPI: place keyframes, preview the camera and export path JSON, PHP or commands.">
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="assets/css/main.css">
+	<link rel="stylesheet" href="assets/css/pages.css">
+	<script>
+		(function () { try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+	</script>
+	<script type="importmap">
+		{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+	</script>
+	<script type="module" src="assets/js/pages/editor.js"></script>
+</head>
+<body class="app">
+	<header id="site-header" class="site-header"></header>
+	<main id="main" class="app-main" tabindex="-1">
+		<div class="app-bar">
+			<h1>Path Editor</h1>
+			<div class="toolbar" role="toolbar" aria-label="Path file">
+				<button class="btn btn-sm" type="button" id="btn-new">New</button>
+				<button class="btn btn-sm" type="button" id="btn-import" title="Open a path .json file (or drop it on the 3D view)">Import…</button>
+				<button class="btn btn-sm" type="button" id="btn-library">Library…</button>
+				<button class="btn btn-sm" type="button" id="btn-save">Save to library</button>
+				<span class="sep" aria-hidden="true"></span>
+				<button class="icon-btn sm" type="button" id="btn-undo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)">↶</button>
+				<button class="icon-btn sm" type="button" id="btn-redo" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)">↷</button>
+				<span class="sep" aria-hidden="true"></span>
+				<button class="btn btn-sm" type="button" id="btn-export">Export JSON</button>
+				<button class="btn btn-sm" type="button" id="btn-share">Share link</button>
+				<button class="btn btn-sm btn-primary" type="button" id="btn-plugin">Download plugin</button>
+				<button class="icon-btn sm" type="button" id="btn-help" aria-label="Help and keyboard shortcuts" title="Help and keyboard shortcuts">?</button>
+			</div>
+			<div class="spacer"></div>
+			<div id="path-stats" class="muted small mono" aria-live="polite"></div>
+		</div>
+
+		<div class="app-body editor-layout">
+			<aside class="panel panel-left" aria-label="Keyframes and path settings">
+				<div class="panel-head">
+					<h2 id="kf-heading">Keyframes</h2>
+					<div class="toolbar" role="toolbar" aria-label="Keyframe actions">
+						<button class="icon-btn sm" type="button" id="kf-add" aria-label="Add a keyframe at the 3D view camera (C)" title="Add at view camera (C)">＋</button>
+						<button class="icon-btn sm" type="button" id="kf-dup" aria-label="Duplicate keyframe (Ctrl+D)" title="Duplicate (Ctrl+D)">⧉</button>
+						<button class="icon-btn sm" type="button" id="kf-up" aria-label="Move keyframe up (Alt+↑)" title="Move up (Alt+↑)">↑</button>
+						<button class="icon-btn sm" type="button" id="kf-down" aria-label="Move keyframe down (Alt+↓)" title="Move down (Alt+↓)">↓</button>
+						<button class="icon-btn sm" type="button" id="kf-del" aria-label="Delete keyframe (Delete)" title="Delete (Del)">✕</button>
+					</div>
+				</div>
+				<div class="panel-body flush">
+					<ol id="kf-list" class="item-list" aria-labelledby="kf-heading"></ol>
+					<details class="disclosure" open>
+						<summary>Path settings</summary>
+						<div class="disclosure-body" id="settings"></div>
+					</details>
+					<details class="disclosure">
+						<summary>Tools &amp; generators</summary>
+						<div class="disclosure-body" id="tools"></div>
+					</details>
+					<details class="disclosure">
+						<summary>Reference markers</summary>
+						<div class="disclosure-body" id="refs"></div>
+					</details>
+					<details class="disclosure">
+						<summary>View</summary>
+						<div class="disclosure-body" id="view-settings"></div>
+					</details>
+				</div>
+			</aside>
+
+			<section class="panel panel-center" aria-label="3D view and timeline">
+				<div class="viewport" id="viewport">
+					<div class="viewport-overlay top-left">
+						<button class="btn btn-sm" type="button" id="mode-add" aria-pressed="false" title="Click in the 3D view to add keyframes (A)">＋ Add on click</button>
+						<label class="overlay-chip inline-field" title="New keyframes are placed on this horizontal plane">at Y <input type="number" id="place-y" step="0.5" value="70" style="width:5.5em"></label>
+						<button class="btn btn-sm" type="button" id="btn-frame" title="Frame the whole path (F)">Frame</button>
+						<button class="btn btn-sm" type="button" id="gizmo-target" aria-pressed="false" title="Drag the look-at target instead of the camera position (T)" hidden>Move look-at</button>
+					</div>
+					<div class="viewport-overlay top-right">
+						<button class="btn btn-sm" type="button" id="btn-look" aria-pressed="false" title="See the scene through the path camera (V)">👁 Look through</button>
+						<button class="btn btn-sm" type="button" id="btn-pip" aria-pressed="true" title="Show the camera preview window (P)">Preview</button>
+					</div>
+					<div class="viewport-overlay bottom-left hint-bar overlay-chip" id="hint"></div>
+					<div class="pip-frame" id="pip" aria-hidden="true"><span class="pip-label">Camera preview</span></div>
+				</div>
+				<div class="timeline" role="group" aria-label="Playback">
+					<button class="btn btn-sm" type="button" id="btn-start" aria-label="Back to start (Home)" title="Back to start (Home)">⏮</button>
+					<button class="btn btn-sm btn-primary" type="button" id="btn-play" aria-label="Play (Space)" title="Play / pause (Space)">▶ Play</button>
+					<span class="time" id="time-label">0:00.00 / 0:00.00</span>
+					<div class="scrubber">
+						<div class="ticks" id="ticks" aria-hidden="true"></div>
+						<input type="range" id="scrub" min="0" max="1" step="0.01" value="0" aria-label="Playback time in seconds">
+					</div>
+					<label class="inline-field">Speed
+						<select id="speed">
+							<option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+						</select>
+					</label>
+					<label class="check small"><input type="checkbox" id="repeat"> Repeat</label>
+				</div>
+			</section>
+
+			<aside class="panel panel-right" aria-label="Keyframe inspector and export">
+				<div class="panel-head">
+					<h2 id="inspector-heading">Keyframe</h2>
+					<span class="muted small" id="inspector-sub"></span>
+				</div>
+				<div class="panel-body">
+					<div id="inspector"></div>
+					<h2 class="section-title">Export</h2>
+					<div id="output"></div>
+				</div>
+			</aside>
+		</div>
+	</main>
+</body>
+</html>

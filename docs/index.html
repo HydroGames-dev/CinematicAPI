@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>CinematicAPI · Cinematic cameras for PocketMine-MP 5</title>
+	<meta name="description" content="CinematicAPI: camera presets, keyframed camera paths, camera models, cutscenes and replays for PocketMine-MP 5 / Axolotl Bedrock servers, with browser tools to design them.">
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="assets/css/main.css">
+	<link rel="stylesheet" href="assets/css/pages.css">
+	<script>
+		// apply the saved / preferred theme before the first paint
+		(function () { try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+	</script>
+	<script type="module" src="assets/js/pages/home.js"></script>
+</head>
+<body>
+	<header id="site-header" class="site-header"></header>
+	<main id="main" tabindex="-1">
+		<section class="hero">
+			<div class="container hero-inner">
+				<div class="hero-text">
+					<p class="eyebrow">PocketMine-MP 5 · Axolotl · Bedrock camera API</p>
+					<h1>Cinematic cameras for your Bedrock server</h1>
+					<p class="lead">CinematicAPI wraps the Bedrock camera system into a friendly PHP API: presets, smooth keyframed paths, ready-made camera models, scripted cutscenes and full replays. Design everything visually in the browser and paste the result into your plugin.</p>
+					<div class="row hero-actions">
+						<a class="btn btn-primary btn-lg" href="editor.html">Open the Path Editor</a>
+						<a class="btn btn-lg" href="wiki.html?page=getting-started">Get started</a>
+						<a class="btn btn-lg btn-ghost" href="https://github.com/HydroGames-dev/CinematicAPI" target="_blank" rel="noopener">GitHub ↗</a>
+					</div>
+				</div>
+				<figure class="hero-figure" aria-label="Animated preview: a camera flying along an orbit path, seen from above">
+					<canvas id="hero-canvas" width="520" height="400"></canvas>
+					<figcaption class="muted small">A looping orbit path sampled live with the same maths the plugin uses (top view, north up).</figcaption>
+				</figure>
+			</div>
+		</section>
+
+		<section class="section">
+			<div class="container">
+				<h2>What it does</h2>
+				<div class="card-grid features">
+					<article class="card">
+						<h3>🎥 Camera control</h3>
+						<p>Presets, positions, look-at targets, eases, fades, shakes, FOV and HUD visibility from one <code>Camera</code> object per player.</p>
+					</article>
+					<article class="card">
+						<h3>🛤️ Keyframed paths</h3>
+						<p>Catmull-Rom, linear or step paths with per-keyframe duration, hold, ease, FOV and look-at. Saved as JSON, played smoothly every tick.</p>
+					</article>
+					<article class="card">
+						<h3>🧭 Camera models</h3>
+						<p>Orbit, spiral, follow, over-the-shoulder, top-down, isometric, side-scroller, POV, dolly, crane and more, all with fluent builders.</p>
+					</article>
+					<article class="card">
+						<h3>🎬 Cutscenes</h3>
+						<p>Timelines of shots, paths, models, titles, sounds, commands and teleports with skip, freeze and HUD handling built in.</p>
+					</article>
+					<article class="card">
+						<h3>⏺️ Replays</h3>
+						<p>Record players, entities and block changes, watch them back from any angle and turn any run into a camera path.</p>
+					</article>
+					<article class="card">
+						<h3>⌨️ Commands &amp; editor</h3>
+						<p><code>/cinematic</code> exposes everything in game, including an in-game path editor tool for building paths block by block.</p>
+					</article>
+				</div>
+			</div>
+		</section>
+
+		<section class="section">
+			<div class="container">
+				<h2>Browser tools</h2>
+				<p class="muted">Everything runs locally in your browser. Nothing is uploaded. Work is saved in this browser's storage and can be shared as a link.</p>
+				<div class="card-grid tools" id="tool-cards"></div>
+			</div>
+		</section>
+
+		<section class="section">
+			<div class="container">
+				<h2 id="quick-start">Quick start</h2>
+				<div class="quickstart">
+					<ol class="steps">
+						<li>
+							<h3>Install the plugin</h3>
+							<p>Download <code>CinematicAPI.phar</code> from the <a href="https://github.com/HydroGames-dev/CinematicAPI/releases" target="_blank" rel="noopener">releases page</a>, drop it into your server's <code>plugins/</code> folder and restart.</p>
+						</li>
+						<li>
+							<h3>Depend on it</h3>
+							<p>Add the dependency to your own plugin's <code>plugin.yml</code> so CinematicAPI is enabled first:</p>
+							<div id="qs-yml"></div>
+						</li>
+						<li>
+							<h3>Move the camera</h3>
+							<p>Use the <code>Cinematic</code> facade from your plugin (after it is enabled):</p>
+							<div id="qs-php"></div>
+						</li>
+						<li>
+							<h3>Design visually</h3>
+							<p>Build a path in the <a href="editor.html">Path Editor</a> or a timeline in the <a href="cutscene.html">Cutscene Builder</a>, then export the JSON, the PHP code or a <a href="plugin.html">complete plugin</a>.</p>
+						</li>
+					</ol>
+				</div>
+			</div>
+		</section>
+
+		<section class="section">
+			<div class="container">
+				<h2>Documentation</h2>
+				<div class="card-grid docs-links" id="doc-links"></div>
+			</div>
+		</section>
+	</main>
+</body>
+</html>

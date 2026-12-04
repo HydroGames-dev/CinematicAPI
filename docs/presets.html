@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Camera presets · CinematicAPI</title>
+	<meta name="description" content="Vanilla and CinematicAPI camera presets, and a preset builder producing config.yml and PHP.">
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="assets/css/main.css">
+	<link rel="stylesheet" href="assets/css/pages.css">
+	<script>
+		(function () { try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+	</script>
+	<script type="module" src="assets/js/pages/presets.js"></script>
+</head>
+<body>
+	<header id="site-header" class="site-header"></header>
+	<main id="main" tabindex="-1">
+		<div class="container">
+			<div class="page-head">
+				<h1>Camera presets</h1>
+				<p class="lead">A preset is the base configuration of the Bedrock camera: free, first person, orbiting behind the player... Every camera instruction names one. CinematicAPI registers the vanilla presets, a few extra ones, and any you add in <code>config.yml</code> or from PHP.</p>
+			</div>
+
+			<section class="section" aria-labelledby="vanilla-heading">
+				<h2 id="vanilla-heading">Vanilla presets</h2>
+				<p class="muted">Always available. In PHP use the <code>Preset</code> constants (namespace <code>cinematic\camera\preset</code>).</p>
+				<div class="table-wrap"><table id="vanilla-table"></table></div>
+			</section>
+
+			<section class="section" aria-labelledby="extra-heading">
+				<h2 id="extra-heading">CinematicAPI presets</h2>
+				<p class="muted">Registered when <code>extra-presets: true</code> in <code>config.yml</code> (the default). Constants live in <code>cinematic\camera\preset\Presets</code>.</p>
+				<div class="table-wrap"><table id="extra-table"></table></div>
+			</section>
+
+			<section class="section" aria-labelledby="builder-heading">
+				<h2 id="builder-heading">Preset builder</h2>
+				<p class="muted">Fill in only what you need: every unset value is inherited. The output goes into the <code>presets:</code> list of <code>plugin_data/CinematicAPI/config.yml</code>, or into your plugin's <code>onEnable()</code>.</p>
+				<div class="builder-layout">
+					<form class="card" id="preset-form" aria-label="Preset fields" onsubmit="return false"></form>
+					<div class="card" id="preset-output"></div>
+				</div>
+			</section>
+		</div>
+	</main>
+</body>
+</html>

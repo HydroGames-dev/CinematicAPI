@@ -1,0 +1,249 @@
+#!/usr/bin/env node
+/**
+ * Self-test of the JavaScript port (docs/assets/js/cinematic.js + catalog.js) against values derived from the
+ * PHP sources (src/cinematic). Run from the repository root:
+ *
+ *     node docs/tests/selftest.mjs
+ *
+ * Exits with code 1 when a check fails.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import {
+	Ease, EASES, CameraMath, CameraPath, Keyframe, PathGenerator, Interpolation, PlaybackMode, Replay, Colors, phpRound, vec,
+} from '../assets/js/cinematic.js';
+import { Cutscene, MODELS, findModel } from '../assets/js/catalog.js';
+import { pathToPhp, cutsceneToPhp, modelToPhp, modelToCommand, phpString } from '../assets/js/codegen.js';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+let failures = 0;
+let checks = 0;
+
+function ok(condition, message) {
+	checks++;
+	if (!condition) {
+		failures++;
+		console.error(`✗ ${message}`);
+	}
+}
+function near(actual, expected, message, epsilon = 1e-6) {
+	ok(Math.abs(actual - expected) <= epsilon, `${message}: expected ${expected}, got ${actual}`);
+}
+function nearVec(actual, expected, message, epsilon = 1e-6) {
+	ok(Math.abs(actual.x - expected.x) <= epsilon && Math.abs(actual.y - expected.y) <= epsilon && Math.abs(actual.z - expected.z) <= epsilon,
+		`${message}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+const norm = (yaw) => ((yaw % 360) + 360) % 360;
+
+// --- Ease.php ---------------------------------------------------------------------------------------------------
+ok(EASES.length === 33, '33 ease curves');
+for (const ease of EASES) {
+	near(Ease.apply(ease, 0), 0, `${ease}(0)`);
+	near(Ease.apply(ease, 1), 1, `${ease}(1)`);
+}
+near(Ease.apply('linear', 0.25), 0.25, 'linear(0.25)');
+near(Ease.apply('in_quad', 0.5), 0.25, 'in_quad(0.5)');
+near(Ease.apply('out_quad', 0.5), 0.75, 'out_quad(0.5)');
+near(Ease.apply('in_cubic', 0.5), 0.125, 'in_cubic(0.5)');
+near(Ease.apply('in_out_sine', 0.5), 0.5, 'in_out_sine(0.5)');
+near(Ease.apply('in_out_cubic', 0.5), 0.5, 'in_out_cubic(0.5)');
+near(Ease.apply('in_expo', 0.5), 1 / 32, 'in_expo(0.5) = 2^-5');
+near(Ease.apply('in_sine', 1 / 3), 1 - Math.cos(Math.PI / 6), 'in_sine(1/3)');
+near(Ease.apply('out_bounce', 0.5), 7.5625 * (0.5 - 1.5 / 2.75) ** 2 + 0.75, 'out_bounce(0.5)');
+ok(Ease.apply('in_back', 0.3) < 0, 'in_back overshoots below 0');
+ok(Ease.apply('out_elastic', 0.2) > 1, 'out_elastic overshoots above 1');
+near(Ease.apply('linear', 2), 1, 'input is clamped to 0..1');
+ok(Ease.fromString('inOutSine') === 'in_out_sine', 'fromString camelCase');
+ok(Ease.fromString('ease-in-out-sine') === 'in_out_sine', 'fromString ease- prefix');
+ok(Ease.fromString(' IN OUT SINE ') === 'in_out_sine', 'fromString spaces/upper');
+ok(Ease.tryFromString('wobbly') === null, 'unknown ease');
+ok(Ease.fromOrdinal(16) === 'in_out_sine' && Ease.fromOrdinal(999) === 'linear', 'fromOrdinal');
+ok(Ease.displayName('in_out_sine') === 'In Out Sine', 'display name');
+
+// --- CameraMath.php / Rotation.php -----------------------------------------------------------------------------------
+const o = vec(0, 64, 0);
+near(norm(CameraMath.lookAt(o, vec(0, 64, 10)).yaw), 0, 'south = yaw 0');
+near(norm(CameraMath.lookAt(o, vec(-10, 64, 0)).yaw), 90, 'west = yaw 90');
+near(norm(CameraMath.lookAt(o, vec(0, 64, -10)).yaw), 180, 'north = yaw 180');
+near(norm(CameraMath.lookAt(o, vec(10, 64, 0)).yaw), 270, 'east = yaw 270');
+near(CameraMath.lookAt(o, vec(0, 54, 0)).pitch, 90, 'looking down = +90');
+near(CameraMath.lookAt(o, vec(0, 74, 10)).pitch, -45, 'looking up 45 = -45');
+for (const [yaw, pitch] of [[0, 0], [90, 0], [45, 30], [200, -60]]) {
+	const d = CameraMath.direction(yaw, pitch);
+	near(Math.hypot(d.x, d.y, d.z), 1, `direction(${yaw}, ${pitch}) is a unit vector`);
+	const back = CameraMath.lookAt(vec(0, 0, 0), d);
+	near(norm(back.yaw), norm(yaw), `direction/lookAt round trip yaw ${yaw}`);
+	near(back.pitch, pitch, `direction/lookAt round trip pitch ${pitch}`);
+}
+near(norm(CameraMath.lerpAngle(350, 10, 0.5)), 0, 'lerpAngle takes the short way');
+near(CameraMath.wrapDegrees(-180), 180, 'wrapDegrees(-180) = 180');
+near(CameraMath.wrapDegrees(540), 180, 'wrapDegrees(540) = 180');
+const full = CameraMath.smoothingFactor(8, 0.1);
+const half = CameraMath.smoothingFactor(8, 0.05);
+near(full, 1 - (1 - half) ** 2, 'smoothing factor is frame-rate independent');
+nearVec(CameraMath.orbitPoint(vec(0, 0, 0), 10, 90, 2), vec(-10, 2, 0), 'orbit angle 90 = west');
+
+// --- CameraPath.php timing and sampling ---------------------------------------------------------------------------------
+const a = vec(0, 70, 0), b = vec(10, 70, 0), c = vec(10, 70, 10);
+const path = CameraPath.create('test')
+	.point(a, 0, 0, 5)                          // first keyframe: duration ignored (no loop)
+	.point(b, 90, 10, 2, 'linear', 1)           // 2s to get here, hold 1s
+	.point(c, 180, -10, 3, 'in_out_sine');      // 3s to get here
+near(path.getDuration(), 6, 'duration = 2 + 1 + 3');
+ok(JSON.stringify(path.getKeyframeTimes()) === '[0,2,6]', `keyframe times [0,2,6], got ${JSON.stringify(path.getKeyframeTimes())}`);
+nearVec(path.sample(0).position, a, 'sample(0) = first keyframe');
+nearVec(path.sample(2).position, b, 'sample(2) = keyframe 2 (catmull-rom passes through keyframes)');
+nearVec(path.sample(2.5).position, b, 'holding at keyframe 2');
+ok(path.sample(2.5).keyframe === 1 && path.sample(2.5).segmentProgress === 0, 'hold sample reports keyframe 1, progress 0');
+nearVec(path.sample(6).position, c, 'sample(6) = last keyframe');
+nearVec(path.sample(100).position, c, 'clamped after the end');
+nearVec(path.sample(-3).position, a, 'clamped before the start');
+near(path.sample(4.5).segmentProgress, 0.5, 'in_out_sine midpoint progress = 0.5');
+// segment 0 (linear ease): catmull-rom with duplicated endpoint p0 = p1
+const s1 = path.sample(1);
+nearVec(s1.position, CameraMath.catmullRomVector(a, a, b, c, 0.5), 'catmull-rom endpoint duplication');
+const lin = path.copy().setInterpolation('linear');
+nearVec(lin.sample(1).position, vec(5, 70, 0), 'linear midpoint');
+near(lin.sample(1).rotation.yaw, 45, 'linear yaw midpoint');
+near(lin.sample(1).rotation.pitch, 5, 'linear pitch midpoint');
+const step = path.copy().setInterpolation('step');
+nearVec(step.sample(1.9).position, a, 'step stays on the keyframe until the cut');
+
+// yaw interpolation never spins the long way
+const spin = CameraPath.create('spin').setInterpolation('linear').point(a, 170).point(b, -170, 0, 2);
+near(norm(spin.sample(1).rotation.yaw), 180, '170 -> -170 passes through 180');
+
+// fov: null + 30 lerps from the default 70
+const fov = CameraPath.create('fov').setInterpolation('linear');
+fov.add(new Keyframe(a), new Keyframe(b, { fov: 30, duration: 2 }));
+near(fov.sample(1).fov, 50, 'fov lerp from default 70');
+ok(CameraPath.create('x').point(a).point(b).sample(1).fov === null, 'no fov when no keyframe sets one');
+
+// look-at on both keyframes
+const look = CameraPath.create('look').setInterpolation('linear').lookingAt(vec(0, 70, -10), vec(0, 70, 0)).lookingAt(vec(10, 70, -10), vec(10, 70, 0), 2);
+near(norm(look.sample(1).rotation.yaw), 0, 'look-at interpolated target keeps facing south');
+
+// loop: last -> first segment uses the first keyframe's duration
+const loop = CameraPath.create('loop').setLoop(true).point(a, 0, 0, 4).point(b, 0, 0, 2).point(c, 0, 0, 3);
+near(loop.getDuration(), 9, 'looping duration includes the closing segment');
+nearVec(loop.sample(9).position, a, 'loop wraps to the start');
+nearVec(loop.sample(11).position, b, 'loop modulo');
+
+// setSpeed / setTotalDuration
+const speed = CameraPath.create('speed').setInterpolation('linear').point(a).point(b).point(c);
+speed.setSpeed(5);
+near(speed.keyframes[1].duration, 2, 'setSpeed: 10 blocks at 5 b/s');
+near(speed.keyframes[2].duration, 2, 'setSpeed second segment');
+near(speed.keyframes[0].duration, 2, 'setSpeed leaves the first keyframe');
+speed.keyframes[1].setHold(1);
+speed.setTotalDuration(10);
+near(speed.keyframes[1].duration, 4.5, 'setTotalDuration scales travel (10 - 1 hold) / 4');
+near(speed.getDuration(), 10, 'setTotalDuration total');
+near(speed.getLength(), 20, 'length of two 10-block lines');
+
+// reversed()
+const rev = path.reversed();
+nearVec(rev.keyframes[0].position, c, 'reversed starts at the end');
+near(rev.keyframes[1].duration, 3, 'reversed segment c->b takes 3s');
+ok(rev.keyframes[1].ease === 'in_out_sine', 'reversed keeps the segment ease');
+near(rev.keyframes[2].duration, 2, 'reversed segment b->a takes 2s');
+near(rev.getDuration(), path.getDuration(), 'reversed duration');
+
+// translate
+const moved = path.copy().translate(vec(1, 2, 3));
+nearVec(moved.keyframes[0].position, vec(1, 72, 3), 'translate');
+
+// --- JSON format ------------------------------------------------------------------------------------------------------------
+path.world = 'world';
+path.author = 'me';
+path.keyframes[2].label = 'End';
+path.keyframes[1].lookAt = vec(5, 64, 5);
+path.keyframes[1].fov = 50;
+const json = path.toJson();
+const data = JSON.parse(json);
+ok(data.format === 'cinematic:path' && data.version === 2, 'format/version');
+ok(data.interpolation === 'catmull_rom' && data.loop === false && data.preset === 'minecraft:free', 'path header');
+ok(data.meta.author === 'me' && data.meta.description === '', 'meta');
+ok(JSON.stringify(Object.keys(data)) === JSON.stringify(['format', 'version', 'name', 'interpolation', 'loop', 'preset', 'world', 'meta', 'keyframes']), 'key order like CameraPath::toArray()');
+ok(JSON.stringify(Object.keys(data.keyframes[1])) === JSON.stringify(['position', 'yaw', 'pitch', 'duration', 'hold', 'ease', 'lookAt', 'fov']), 'keyframe keys like Keyframe::toArray()');
+ok(CameraPath.fromJson(json).toJson() === json, 'JSON round trip is stable');
+const rounded = CameraPath.create('r').point(vec(1.234567, 2, -1.00005), 12.34567, -0.0005, 1.00049).toArray();
+ok(rounded.keyframes[0].position.x === 1.2346 && rounded.keyframes[0].position.z === -1.0001, 'positions rounded to 4 decimals, half away from zero');
+ok(rounded.keyframes[0].yaw === 12.346 && rounded.keyframes[0].duration === 1, 'yaw/duration rounded to 3 decimals');
+near(phpRound(-2.5), -3, 'phpRound half away from zero');
+near(phpRound(1.005, 2), 1.01, 'phpRound pre-rounding');
+// vectors as lists, 1.x waypoint lists
+const listVectors = CameraPath.fromArray({ name: 'v', keyframes: [{ position: [1, 2, 3], lookAt: [4, 5, 6] }] });
+nearVec(listVectors.keyframes[0].lookAt, vec(4, 5, 6), '[x,y,z] vectors');
+const legacy = CameraPath.fromArray([{ position: { x: 1, y: 2, z: 3 }, easeTime: 3, easeType: 16, name: 'wp' }], 'old');
+ok(legacy.name === 'old' && legacy.interpolation === 'linear', '1.x list: fallback name and linear interpolation');
+ok(legacy.keyframes[0].duration === 3 && legacy.keyframes[0].ease === 'in_out_sine' && legacy.keyframes[0].label === 'wp', '1.x waypoint fields');
+ok(Interpolation.fromString('smooth') === 'catmull_rom' && Interpolation.fromString('cut') === 'step', 'interpolation aliases');
+ok(PlaybackMode.fromString('native') === 'keyframe', 'playback mode aliases');
+let threw = false;
+try { CameraPath.fromArray({ keyframes: [{ position: [1, 2] }] }); } catch (e) { threw = e.message.startsWith('Keyframe #1'); }
+ok(threw, 'invalid keyframe reports its number');
+
+// --- PathGenerator.php --------------------------------------------------------------------------------------------------
+const orbit = PathGenerator.orbit('o', vec(0, 64, 0));
+ok(orbit.count() === 12 && orbit.loop && orbit.interpolation === 'catmull_rom', 'orbit: 12 looping keyframes');
+nearVec(orbit.keyframes[0].position, vec(0, 69, 10), 'orbit starts south at radius 10, height 5');
+near(orbit.getDuration(), 12, 'orbit duration');
+const halfOrbit = PathGenerator.orbit('h', vec(0, 64, 0), 10, 5, 12, 6, 180);
+ok(halfOrbit.count() === 7 && !halfOrbit.loop, 'partial orbit gets points + 1 keyframes, no loop');
+near(halfOrbit.getDuration(), 12, 'partial orbit duration');
+const spiral = PathGenerator.spiral('s', vec(0, 64, 0), 4, 14, 1, 12, 1.5, 15, 12);
+ok(spiral.count() === 19, 'spiral: trunc(12 * 1.5) + 1 keyframes');
+nearVec(spiral.keyframes[18].position, CameraMath.orbitPoint(vec(0, 64, 0), 14, 540, 12), 'spiral ends at radius_to / height_to');
+const line = PathGenerator.line('l', vec(0, 70, 0), vec(0, 70, 20));
+ok(line.count() === 2 && line.interpolation === 'linear' && line.keyframes[1].ease === 'in_out_sine' && line.keyframes[0].duration === 0, 'line generator');
+const eight = PathGenerator.figureEight('e', vec(0, 64, 0));
+ok(eight.count() === 16 && eight.loop, 'figure eight');
+nearVec(eight.keyframes[0].position, vec(12, 70, 0), 'figure eight starts east');
+const crane = PathGenerator.crane('c', vec(0, 64, 0), 1, 12);
+nearVec(crane.keyframes[0].position, vec(0, 65, 6), 'crane start (back offset south)');
+nearVec(crane.keyframes[0].lookAt, vec(0, 64, 0), 'crane looks at the base');
+
+// --- Replay.php toCameraPath ------------------------------------------------------------------------------------------------
+const replay = new Replay({
+	name: 'race', world: 'arena', duration: 40,
+	actors: [{ id: 1, kind: 'player', type: 'minecraft:player', name: 'Steve', width: 0.6, height: 1.8 }, { id: 2, kind: 'entity', type: 'minecraft:pig', name: 'Pig', width: 0.9, height: 0.9 }],
+	frames: Array.from({ length: 25 }, (_, t) => ({ t, move: { 1: [t, 64, 0, 270, 0], ...(t % 2 === 0 ? { 2: [0, 64, t, 0, 0] } : {}) } })),
+});
+const fromReplay = replay.toCameraPath('steve');
+ok(fromReplay.name === 'race_Steve' && fromReplay.world === 'arena', 'toCameraPath name/world');
+ok(fromReplay.count() === 4, `toCameraPath: ticks 0, 10, 20 and the last move 24 (got ${fromReplay.count()})`);
+near(fromReplay.keyframes[0].position.y, 65.62, 'human eye height 1.62');
+near(fromReplay.keyframes[3].duration, 0.2, 'last keyframe duration (24 - 20) / 20');
+const pigPath = replay.toCameraPath(2, null, 0.25);
+near(pigPath.keyframes[0].position.y, 64 + 0.9 * 0.85, 'entity eye height = height * 0.85');
+ok(replay.findActor('2').name === 'Pig', 'numeric actor names resolve as ids');
+
+// --- Colors.php ---------------------------------------------------------------------------------------------------------------
+ok(JSON.stringify(Colors.parse('f80')) === '[255,136,0]' && JSON.stringify(Colors.parse('black')) === '[0,0,0]' && JSON.stringify(Colors.parse('light blue')) === '[58,179,218]', 'colour parsing');
+
+// --- Cutscenes ----------------------------------------------------------------------------------------------------------------
+const welcomeText = readFileSync(join(root, 'resources', 'cutscenes', 'welcome.json'), 'utf8');
+const welcome = Cutscene.fromJson(welcomeText);
+ok(welcome.events.length === 6 && welcome.getDuration() === 10, 'welcome.json loads (6 events, 10s)');
+ok(JSON.stringify(welcome.toArray()) === JSON.stringify(JSON.parse(welcomeText)), 'welcome.json round trips unchanged');
+const auto = Cutscene.fromArray({ events: [{ time: 1, type: 'title', title: 'Hi' }, { time: 0.5, type: 'fade' }] });
+near(auto.getDuration(), 4, 'automatic duration = 1 + title 3s');
+ok(auto.getEvents()[0].type === 'fade', 'events sorted by time');
+threw = false;
+try { Cutscene.fromArray({ events: [{ time: 0, type: 'explode' }] }); } catch (e) { threw = /Unknown cutscene event type/.test(e.message); }
+ok(threw, 'unknown event type');
+
+// --- Code generation smoke tests --------------------------------------------------------------------------------------------
+const php = pathToPhp(path);
+ok(php.includes('use cinematic\\path\\CameraPath;') && php.includes('CameraPath::create("test")'), 'path PHP');
+ok(php.includes('new Keyframe(new Vector3(10, 70, 0)'), 'keyframes with fov use the Keyframe constructor');
+ok(cutsceneToPhp(welcome).includes('->modelType(0.0, "spiral"'), 'cutscene PHP');
+ok(modelToPhp('orbit', { center: [0, 80, 0], radius: 12 }).includes('OrbitModel::around(new Vector3(0, 80, 0))'), 'model PHP');
+ok(modelToCommand('orbit', { center: [0, 80, 0], radius: 12, clockwise: true }).command === '/cinematic model orbit center=0,80,0 radius=12 clockwise=true', 'model command');
+ok(phpString('a"$b\\') === '"a\\"\\$b\\\\"', 'PHP string escaping');
+ok(MODELS.length === 15 && findModel('helix').type === 'spiral', 'model catalog');
+
+console.log(`${checks - failures}/${checks} checks passed`);
+process.exit(failures === 0 ? 0 : 1);

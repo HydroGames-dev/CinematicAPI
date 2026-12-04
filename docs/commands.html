@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Command builder · CinematicAPI</title>
+	<meta name="description" content="Build any /cinematic command of CinematicAPI with a form, with the permission each one needs.">
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="assets/css/main.css">
+	<link rel="stylesheet" href="assets/css/pages.css">
+	<script>
+		(function () { try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+	</script>
+	<script type="module" src="assets/js/pages/commands.js"></script>
+</head>
+<body>
+	<header id="site-header" class="site-header"></header>
+	<main id="main" tabindex="-1">
+		<div class="container">
+			<div class="page-head">
+				<h1>Command builder</h1>
+				<p class="lead">Pick a sub-command, fill in the form and copy a valid <code>/cinematic</code> command. Each command shows the permission it needs and whether it only works in game.</p>
+			</div>
+			<div class="commands-layout">
+				<nav class="card command-nav" aria-label="Sub-commands">
+					<label class="sr-only" for="command-filter">Filter commands</label>
+					<input type="search" id="command-filter" placeholder="Filter commands">
+					<div id="command-list"></div>
+				</nav>
+				<section class="card command-main" aria-live="polite">
+					<div id="command-head"></div>
+					<form id="command-form" class="form-grid" onsubmit="return false"></form>
+					<div id="command-output"></div>
+				</section>
+			</div>
+
+			<section class="section" aria-labelledby="perm-heading">
+				<h2 id="perm-heading">Permissions</h2>
+				<p class="muted">From CinematicAPI's <code>plugin.yml</code>. Give them with your permission plugin, or change who gets them by default.</p>
+				<div class="table-wrap"><table id="perm-table"></table></div>
+			</section>
+
+			<section class="section" aria-labelledby="all-heading">
+				<h2 id="all-heading">All sub-commands</h2>
+				<div class="table-wrap"><table id="all-table"></table></div>
+			</section>
+		</div>
+	</main>
+</body>
+</html>
