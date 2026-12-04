@@ -74,12 +74,24 @@ export function clock(seconds) {
 	return `${m}:${s.toFixed(2).padStart(5, '0')}`;
 }
 
+/** Runs fn ms after the last call. The returned function also has flush() (run a pending call now) and cancel(). */
 export function debounce(fn, ms = 200) {
 	let timer = 0;
-	return (...args) => {
-		clearTimeout(timer);
-		timer = setTimeout(() => fn(...args), ms);
+	let pending = null;
+	const run = () => {
+		const args = pending;
+		pending = null;
+		timer = 0;
+		if (args) fn(...args);
 	};
+	const debounced = (...args) => {
+		pending = args;
+		clearTimeout(timer);
+		timer = setTimeout(run, ms);
+	};
+	debounced.flush = () => { clearTimeout(timer); run(); };
+	debounced.cancel = () => { clearTimeout(timer); pending = null; timer = 0; };
+	return debounced;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

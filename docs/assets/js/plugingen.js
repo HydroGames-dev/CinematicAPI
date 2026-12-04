@@ -108,6 +108,7 @@ export function validate(config) {
 			assetJson(asset);
 			// Camera::playPath() throws "Path ... has no keyframes": the command would fail with an internal error
 			if (asset.kind === 'path' && CameraPath.fromArray(asset.data, asset.name).keyframes.length === 0) error(`${label} has no keyframes.`);
+			if (asset.kind === 'cutscene' && Cutscene.fromArray(asset.data, asset.name).events.length === 0) warning(`${label} has no events: playing it does nothing.`);
 		} catch (e) {
 			error(`${label} is not valid: ${e.message}`);
 		}

@@ -628,6 +628,7 @@ function generate() {
 		return;
 	}
 	if (!isValidName(path.name)) warnings.push('The path name may only contain letters, digits, _ - . (1-64 characters).');
+	if (!isValidName(replay.name)) warnings.push(`"${replay.name}" is not a replay name the server accepts, so the command says <replay>: put the name of the file in plugin_data/CinematicAPI/replays there (without .replay).`);
 	generatedPath = path;
 	pathLine.userData.update(path.getCurvePoints(10));
 	viewport.invalidate();
@@ -647,9 +648,11 @@ function generate() {
 				id: 'command', label: 'Command', lang: 'command',
 				get: () => {
 					const ref = commandActorRef(actors.get(topath.actor).actor);
-					return `/cinematic replay topath ${replay.name} ${ref} ${generatedPath.name} ${phpRound(Math.max(0.05, Math.min(10, Number(topath.spacing) || 0.5)), 3)}\n/cinematic path play ${generatedPath.name}`;
+					// the server knows a replay by its file name (letters, digits, _ - . only); a renamed download may not be one
+					const replayRef = isValidName(replay.name) ? replay.name : '<replay>';
+					return `/cinematic replay topath ${replayRef} ${ref} ${generatedPath.name} ${phpRound(Math.max(0.05, Math.min(10, Number(topath.spacing) || 0.5)), 3)}\n/cinematic path play ${generatedPath.name}`;
 				},
-				note: () => 'The command names the actor by its id when the name has spaces or is shared, and always uses the default eye height.',
+				note: () => `The replay is called "${replay.name}" here; the server knows it by its file name in plugin_data/CinematicAPI/replays (without .replay), so change it in the command if the file is named differently. The actor is named by its id when its name has spaces or is shared, and the default eye height is used.`,
 			},
 		], { title: 'Camera path output' });
 	} else {

@@ -36,12 +36,21 @@ function loadConfig() {
 }
 
 const save = debounce(() => store.set(STORE_KEY, config), 300);
+window.addEventListener('pagehide', () => save.flush()); // keep the last edit when the page closes
+
+// Rebuilding every file can take tens of milliseconds with big paths: while typing, rebuild once the typing pauses
+const scheduleOutput = debounce(() => renderOutput(), 150);
 
 function changed({ triggers = false, assets = false } = {}) {
 	save();
 	if (assets) renderAssets();
 	if (assets || triggers) renderTriggers();
-	renderOutput();
+	if (assets || triggers) {
+		scheduleOutput.cancel();
+		renderOutput();
+	} else {
+		scheduleOutput();
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -448,6 +457,7 @@ function renderOutput() {
 }
 
 function buildArchive(kind) {
+	scheduleOutput.flush(); // the problems of the last keystroke
 	if (currentProblems.some((p) => p.level === 'error')) {
 		toast('Fix the problems first', 'error');
 		return;
