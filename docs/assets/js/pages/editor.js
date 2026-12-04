@@ -753,6 +753,20 @@ const settings = (() => {
 	const select = fields.interpolation.element.querySelector('select');
 	for (const option of select.options) option.textContent = Interpolation.labels[option.value] ?? option.value;
 
+	// how the playhead, the camera preview and the curve play the path: editor only, remembered in this browser
+	const modeField = createField({
+		key: 'previewMode', type: 'enum', options: PlaybackMode.values, label: 'Preview mode',
+		help: 'Not saved in the path: shows how the plugin plays it in this playback mode, which you choose when playing it (Export → Commands).',
+	}, previewMode, (v) => {
+		previewMode = PlaybackMode.fromString(v);
+		store.set('editor.previewMode', previewMode);
+		refreshScene();
+		refreshOutput();
+	});
+	const modeLabels = { smooth: 'Smooth (server, every tick)', keyframe: 'Keyframe (one ease per keyframe)', spline: 'Spline (client spline)' };
+	for (const option of modeField.element.querySelector('select').options) option.textContent = modeLabels[option.value] ?? option.value;
+	fields.loop.element.after(modeField.element);
+
 	function validateName() {
 		const input = fields.name.element.querySelector('input');
 		const valid = isValidName(path.name);
@@ -1100,13 +1114,6 @@ $('#btn-play').addEventListener('click', () => (playing ? stop() : play()));
 $('#btn-start').addEventListener('click', () => { time = 0; scrub.value = '0'; updateTimeLabel(); updatePlayhead(); });
 scrub.addEventListener('input', () => { time = Number(scrub.value); updateTimeLabel(); updatePlayhead(); });
 $('#speed').addEventListener('change', (e) => { speed = Number(e.target.value); });
-$('#preview-mode').value = previewMode;
-$('#preview-mode').addEventListener('change', (e) => {
-	previewMode = PlaybackMode.fromString(e.target.value);
-	store.set('editor.previewMode', previewMode);
-	refreshScene();
-	refreshOutput();
-});
 
 // ---------------------------------------------------------------------------------------------------------------
 // Output
@@ -1298,7 +1305,7 @@ function showHelp() {
 	];
 	modal('Path Editor help', el('div', {},
 		el('p', {}, 'Each keyframe is a camera position with a rotation (or a look-at point). ', el('strong', {}, 'Duration'), ' is the travel time from the previous keyframe, ', el('strong', {}, 'hold'), ' the time the camera stays, and the ', el('strong', {}, 'ease'), ' shapes the arrival. Minecraft directions: yaw 0 = south (+Z), 90 = west, 180 = north (−Z), 270 = east; pitch 90 looks down.'),
-		el('p', {}, el('strong', {}, 'Preview mode'), ' (next to Repeat) plays the path the way the plugin does in that playback mode: ', el('strong', {}, 'Smooth'), ' follows the curve tick by tick; ',
+		el('p', {}, el('strong', {}, 'Preview mode'), ' (Path settings) plays the path the way the plugin does in that playback mode: ', el('strong', {}, 'Smooth'), ' follows the curve tick by tick; ',
 			el('strong', {}, 'Keyframe'), ' sends one eased move per keyframe, so the camera goes in straight lines (cuts for a cuts path) and, without a hold, can leave a keyframe up to one tick before reaching it; ',
 			el('strong', {}, 'Spline'), ' hands the client a spline through the keyframes (the client ignores the playback speed and the FOV after the first keyframe). The mode is not saved in the path: choose it when you play (Export → Commands).'),
 		el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Key'), el('th', {}, 'Action'))),

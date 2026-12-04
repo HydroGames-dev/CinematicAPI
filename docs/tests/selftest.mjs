@@ -17,7 +17,7 @@ import {
 import { Cutscene, MODELS, HUD_ELEMENTS, findModel, eventResizer, setEventLength, MIN_EVENT_LENGTH } from '../assets/js/catalog.js';
 import { buildModel, simulateModel, modelPoseAt, presetCamera, resolvePreset, EYE_HEIGHT, ORBIT_RADIUS, THIRD_PERSON_DISTANCE } from '../assets/js/modelsim.js';
 import { cutsceneCamera, previewViewerFeet } from '../assets/js/cutscenesim.js';
-import { pathToPhp, cutsceneToPhp, modelToPhp, modelToCommand, phpString } from '../assets/js/codegen.js';
+import { pathToPhp, pathCommands, cutsceneToPhp, modelToPhp, modelToCommand, phpString } from '../assets/js/codegen.js';
 import { sha256 } from '../assets/js/phar.js';
 import { pluginYml, mainPhp, validate as validatePlugin } from '../assets/js/plugingen.js';
 
@@ -510,6 +510,9 @@ ok(HUD_ELEMENTS.join(',') === 'paper_doll,armor,tooltips,touch_controls,crosshai
 	const splineHeld = new PathPlaybackPreview(held, 'spline');
 	nearVec(sceneCamera.poseAt(2.7).position, splineHeld.poseAt(1.7).position, 'cutscene camera: a path event plays in its mode');
 	nearVec(sceneCamera.poseAt(9).position, c, 'cutscene camera: the last pose stays after a path');
+	// exports: the mode is chosen when playing (PathCommands "play <name> [player] [mode] [speed]", Camera::playPath())
+	ok(pathCommands(held)[1] === '/cinematic path play held' && pathCommands(held, 'spline').includes('/cinematic path play held @s spline'), 'path commands: play in the preview mode');
+	ok(pathToPhp(held).includes('->playPath($path);') && pathToPhp(held, 'keyframe').includes('->playPath($path, PlaybackMode::KEYFRAME);') && pathToPhp(held, 'keyframe').includes('use cinematic\\path\\PlaybackMode;'), 'path PHP: playPath() with the mode');
 }
 
 // --- Resizing events (catalog.js: the field each action's getDuration() comes from) ------------------------------------

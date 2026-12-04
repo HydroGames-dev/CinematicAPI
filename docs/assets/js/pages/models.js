@@ -415,7 +415,7 @@ function renderNotes() {
 		const preset = resolvePreset(typeof p.attach_preset === 'string' ? p.attach_preset : 'minecraft:third_person', customPresets());
 		const viewer = entityState('@self', 0);
 		const open = presetCamera(preset, viewer, { entityOffset: p.entity_offset }).notes;
-		notes.push(`The client places this camera from the ${preset.base.replace('minecraft:', '')} preset around the entity, turned by your look input${p.lock_on === true ? ' and kept on the entity (lock_on)' : ''}. Blocks do not push it closer in this flat preview.${open.length ? ` Not documented, assumed: ${open.join('; ')}.` : ''}`);
+		notes.push(`The client places this camera from the ${preset.base.replace('minecraft:', '')} preset around the entity, turned by your look input${p.lock_on === true ? ' and kept on the entity (lock_on)' : ''}. Blocks do not push it closer in this flat preview.${open.map((n) => ` ${n.charAt(0).toUpperCase()}${n.slice(1)}.`).join('')}`);
 	}
 	if (spec.type === 'path') {
 		let mode = PlaybackMode.SMOOTH;

@@ -4,7 +4,8 @@
  * A faithful JavaScript port of the PHP plugin's maths and data formats:
  *  - src/cinematic/camera/Ease.php             -> Ease
  *  - src/cinematic/math/CameraMath.php         -> CameraMath (+ Rotation helpers)
- *  - src/cinematic/path/*.php                  -> Keyframe, CameraPath, Interpolation, PlaybackMode, PathGenerator
+ *  - src/cinematic/path/*.php                  -> Keyframe, CameraPath, Interpolation, PlaybackMode, PathGenerator,
+ *                                                 PathPlaybackPreview (PathPlayback.php + what the client shows)
  *  - src/cinematic/replay/Replay.php (subset)  -> Replay (parsing + toCameraPath)
  *  - src/cinematic/util/Json.php / Colors.php  -> Json, Colors
  *
