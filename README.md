@@ -25,7 +25,7 @@ CinematicAPI is both a plugin for server owners (commands, `config.yml`, JSON fi
 
 ## Installation
 
-1. Download `CinematicAPI.phar` (or [build it](#building-from-source)) and put it in your server's `plugins/` folder. A source folder in `plugins/CinematicAPI/` also works with a folder plugin loader such as DevTools.
+1. Download `CinematicAPI.phar` from the [releases](https://github.com/HydroGames-dev/CinematicAPI/releases) (or [build it](#building-from-source)) and put it in your server's `plugins/` folder. A source folder in `plugins/CinematicAPI/` also works with a folder plugin loader such as DevTools.
 2. Restart the server. The plugin creates `plugin_data/CinematicAPI/` with `config.yml`, `paths/`, `cutscenes/` (with an example `welcome` cutscene) and `replays/`.
 3. Try it: `/cinematic cutscene play welcome`.
 
@@ -119,6 +119,22 @@ composer analyse      # PHPStan (level 8)
 composer test         # PHPUnit
 composer build-phar   # writes build/out/CinematicAPI_v<version>.phar
 ```
+
+### Releases
+
+Push a tag named after the `version` in `plugin.yml` (for example `git tag v2.0.0 && git push origin v2.0.0`). The release workflow builds the phar and publishes a GitHub release with it as `CinematicAPI.phar`, so <https://github.com/HydroGames-dev/CinematicAPI/releases/latest/download/CinematicAPI.phar> always points to the newest one.
+
+### The website
+
+The website and wiki are the static files in `docs/` (no build step). Any of these GitHub Pages settings (Settings → Pages) works:
+
+| Source | Folder | Website address |
+| --- | --- | --- |
+| GitHub Actions (recommended) | — | `https://hydrogames-dev.github.io/CinematicAPI/`. The `Deploy website` workflow publishes `docs/` when it changes on the default branch. |
+| Deploy from a branch | `/docs` | Same address, published by GitHub on every push. |
+| Deploy from a branch | `/ (root)` | `https://hydrogames-dev.github.io/CinematicAPI/docs/`. The root `index.html` and `404.html` forward visitors and old links there. |
+
+To try it locally, serve the folder over HTTP (the pages are ES modules): `python3 -m http.server -d docs 8000`, then open <http://localhost:8000/>. `node docs/tests/selftest.mjs` checks the JavaScript port of the plugin's maths and formats.
 
 ## License
 
