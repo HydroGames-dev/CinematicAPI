@@ -57,7 +57,7 @@ final class PovModel extends BaseModel{
 		return $this->target->isValid();
 	}
 
-	protected function compute(Camera $camera, float $time, float $deltaSeconds) : ?Shot{
+	protected function compute(Camera $camera, float $time, float $deltaSeconds) : Shot{
 		$yaw = $this->target->getYaw();
 		$pitch = $this->target->getPitch();
 		$position = $this->target->resolve()->addVector($this->offset);

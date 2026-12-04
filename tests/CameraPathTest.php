@@ -12,6 +12,7 @@ use pocketmine\math\Vector3;
 use PHPUnit\Framework\TestCase;
 
 final class CameraPathTest extends TestCase{
+	use PathHelpers;
 
 	private static function threePointPath(Interpolation $interpolation = Interpolation::LINEAR) : CameraPath{
 		return CameraPath::create("test")
@@ -119,17 +120,17 @@ final class CameraPathTest extends TestCase{
 			->point(new Vector3(10, 0, 0), 0, 0, 99.0)
 			->point(new Vector3(10, 0, 20), 0, 0, 99.0)
 			->setSpeed(5.0);
-		self::assertEqualsWithDelta(2.0, $path->getKeyframe(1)?->getDuration() ?? 0, 1e-6);
-		self::assertEqualsWithDelta(4.0, $path->getKeyframe(2)?->getDuration() ?? 0, 1e-6);
+		self::assertEqualsWithDelta(2.0, self::keyframe($path, 1)->getDuration(), 1e-6);
+		self::assertEqualsWithDelta(4.0, self::keyframe($path, 2)->getDuration(), 1e-6);
 	}
 
 	public function testSetTotalDurationKeepsHolds() : void{
 		$path = self::threePointPath()->setTotalDuration(11.0);
 		self::assertEqualsWithDelta(11.0, $path->getDuration(), 1e-6);
-		self::assertEqualsWithDelta(1.0, $path->getKeyframe(2)?->getHold() ?? 0, 1e-9);
+		self::assertEqualsWithDelta(1.0, self::keyframe($path, 2)->getHold(), 1e-9);
 		//2:3 ratio kept, 10 seconds of travel
-		self::assertEqualsWithDelta(4.0, $path->getKeyframe(1)?->getDuration() ?? 0, 1e-6);
-		self::assertEqualsWithDelta(6.0, $path->getKeyframe(2)?->getDuration() ?? 0, 1e-6);
+		self::assertEqualsWithDelta(4.0, self::keyframe($path, 1)->getDuration(), 1e-6);
+		self::assertEqualsWithDelta(6.0, self::keyframe($path, 2)->getDuration(), 1e-6);
 	}
 
 	public function testReversedPlaysBackwards() : void{
@@ -143,9 +144,9 @@ final class CameraPathTest extends TestCase{
 	public function testCopyIsIndependent() : void{
 		$path = self::threePointPath();
 		$copy = $path->copy("other");
-		$copy->getKeyframe(0)?->setPosition(new Vector3(99, 99, 99));
+		self::keyframe($copy, 0)->setPosition(new Vector3(99, 99, 99));
 		self::assertSame("other", $copy->getName());
-		self::assertVector(new Vector3(0, 10, 0), $path->getKeyframe(0)?->getPosition() ?? Vector3::zero());
+		self::assertVector(new Vector3(0, 10, 0), self::keyframe($path, 0)->getPosition());
 	}
 
 	public function testEditing() : void{
@@ -154,9 +155,9 @@ final class CameraPathTest extends TestCase{
 		self::assertNotNull($removed);
 		self::assertSame(2, $path->count());
 		$path->insert(0, $removed);
-		self::assertVector(new Vector3(10, 10, 0), $path->getKeyframe(0)?->getPosition() ?? Vector3::zero());
+		self::assertVector(new Vector3(10, 10, 0), self::keyframe($path, 0)->getPosition());
 		$path->move(0, 2);
-		self::assertVector(new Vector3(10, 10, 0), $path->getLastKeyframe()?->getPosition() ?? Vector3::zero());
+		self::assertVector(new Vector3(10, 10, 0), self::keyframe($path, -1)->getPosition());
 		self::assertNull($path->remove(10));
 		self::assertTrue($path->clear()->isEmpty());
 	}
@@ -168,7 +169,7 @@ final class CameraPathTest extends TestCase{
 			->preset("minecraft:free")
 			->author("Steve")
 			->description("A test");
-		$path->getKeyframe(1)?->fov(70.0)->label("corner")->lookAt(new Vector3(1, 2, 3));
+		self::keyframe($path, 1)->fov(70.0)->label("corner")->lookAt(new Vector3(1, 2, 3));
 
 		$copy = CameraPath::fromJson($path->toJson());
 		self::assertSame($path->toArray(), $copy->toArray());
@@ -177,8 +178,8 @@ final class CameraPathTest extends TestCase{
 		self::assertTrue($copy->isLooping());
 		self::assertSame("lobby", $copy->getWorld());
 		self::assertSame("Steve", $copy->getAuthor());
-		self::assertSame("corner", $copy->getKeyframe(1)?->getLabel());
-		self::assertSame(70.0, $copy->getKeyframe(1)?->getFov());
+		self::assertSame("corner", self::keyframe($copy, 1)->getLabel());
+		self::assertSame(70.0, self::keyframe($copy, 1)->getFov());
 	}
 
 	public function testImportsVersion1Waypoints() : void{
@@ -188,7 +189,7 @@ final class CameraPathTest extends TestCase{
 		self::assertSame("legacy", $path->getName());
 		self::assertSame(Interpolation::LINEAR, $path->getInterpolation());
 		self::assertSame(2, $path->count());
-		self::assertSame(Ease::IN_OUT_SINE, $path->getKeyframe(1)?->getEase());
+		self::assertSame(Ease::IN_OUT_SINE, self::keyframe($path, 1)->getEase());
 		self::assertEqualsWithDelta(2.0, $path->getDuration(), 1e-9);
 	}
 
@@ -215,8 +216,11 @@ final class CameraPathTest extends TestCase{
 	}
 
 	public function testSplineInstructionHasEveryPoint() : void{
-		$definition = self::threePointPath(Interpolation::CATMULL_ROM)->toSplineDefinition();
-		self::assertNotNull($definition);
+		$path = self::threePointPath(Interpolation::CATMULL_ROM);
+		$definition = $path->toSplineDefinition();
+		self::assertSame("catmull_rom", $definition->getSplineType());
+		self::assertCount(3, $definition->getControlPoints());
+		self::assertEqualsWithDelta($path->getDuration(), $definition->getTotalTime(), 1e-9);
 	}
 
 	public function testKeyframeFromArrayDefaults() : void{

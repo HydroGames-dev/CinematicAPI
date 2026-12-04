@@ -145,7 +145,7 @@ final class Args{
 			$parts = explode(",", $value);
 			if(count($parts) === 3){
 				$base = $relativeTo?->getPosition();
-				$axes = [$base?->x ?? 0.0, $base?->y ?? 0.0, $base?->z ?? 0.0];
+				$axes = [$base->x ?? 0.0, $base->y ?? 0.0, $base->z ?? 0.0];
 				$vector = [];
 				foreach($parts as $i => $part){
 					if(str_starts_with($part, "~")){

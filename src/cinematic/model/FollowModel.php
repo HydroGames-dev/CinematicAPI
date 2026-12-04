@@ -88,7 +88,7 @@ final class FollowModel extends BaseModel{
 		return $this->target->isValid();
 	}
 
-	protected function compute(Camera $camera, float $time, float $deltaSeconds) : ?Shot{
+	protected function compute(Camera $camera, float $time, float $deltaSeconds) : Shot{
 		$feet = $this->target->resolve();
 		$yaw = $this->fixedYaw ?? $this->target->getYaw();
 		$back = CameraMath::horizontalDirection($yaw)->multiply(-$this->distance);

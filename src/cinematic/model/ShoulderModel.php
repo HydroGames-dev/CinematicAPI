@@ -69,7 +69,7 @@ final class ShoulderModel extends BaseModel{
 		return $this->target->isValid();
 	}
 
-	protected function compute(Camera $camera, float $time, float $deltaSeconds) : ?Shot{
+	protected function compute(Camera $camera, float $time, float $deltaSeconds) : Shot{
 		$eyes = $this->target->resolve();
 		$yaw = $this->target->getYaw();
 		$pitch = $this->target->getPitch();

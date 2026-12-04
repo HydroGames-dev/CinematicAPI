@@ -90,7 +90,7 @@ final class ModelFactoryTest extends TestCase{
 
 	public function testPathType() : void{
 		$directory = sys_get_temp_dir() . "/cinematic-test-" . bin2hex(random_bytes(4));
-		$logger = \GlobalLogger::get();
+		$logger = new TestLogger();
 		try{
 			$paths = new PathManager($directory, $logger);
 			$paths->register(CameraPath::create("intro")->point(new Vector3(0, 70, 0))->point(new Vector3(10, 70, 0)));
@@ -119,8 +119,8 @@ final class ModelFactoryTest extends TestCase{
 		self::assertSame(7.0, $p->float("missing", 7));
 		self::assertNull($p->floatOrNull("missing"));
 		self::assertTrue($p->bool("flag", false));
-		self::assertEqualsWithDelta(45.0, $p->rotationOrNull("rotation")?->yaw ?? 0, 1e-9);
-		self::assertEqualsWithDelta(20.0, $p->rotationOrNull("list_rotation")?->pitch ?? 0, 1e-9);
+		self::assertEqualsWithDelta(45.0, $p->rotationOrNull("rotation")->yaw ?? 0, 1e-9);
+		self::assertEqualsWithDelta(20.0, $p->rotationOrNull("list_rotation")->pitch ?? 0, 1e-9);
 		self::assertEquals(new Vector3(1, 2, 3), $p->vector("pos"));
 		self::assertEquals(new Vector3(1, 2, 3), $p->anchor("pos"));
 		self::assertNull($p->getViewer());

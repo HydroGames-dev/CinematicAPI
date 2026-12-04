@@ -630,7 +630,7 @@ final class ReplayPlayer{
 				break;
 			case ReplayFrame::EVENT_CHAT:
 				if($this->showChat && $actorId !== null && is_string($event["message"] ?? null)){
-					$name = $this->replay->getActor($actorId)?->name ?? "?";
+					$name = $this->replay->getActor($actorId)->name ?? "?";
 					foreach($this->viewers as $viewer){
 						$viewer->sendMessage(TextFormat::DARK_GRAY . "[Replay] " . TextFormat::GRAY . "<$name> " . TextFormat::RESET . $event["message"]);
 					}

@@ -26,6 +26,7 @@ use function is_int;
  */
 final class CameraAPI{
 
+	/** @phpstan-var TaskHandler<ClosureTask>|null */
 	private ?TaskHandler $timingTask = null;
 	private int $seconds = 0;
 
@@ -47,7 +48,7 @@ final class CameraAPI{
 		return Cinematic::presets()->getIndex($name);
 	}
 
-	public function getCameraPosition() : ?Vector3{
+	public function getCameraPosition() : Vector3{
 		return $this->camera()->getPosition();
 	}
 
@@ -124,10 +125,12 @@ final class CameraAPI{
 		$this->camera()->stopShake();
 	}
 
+	/** @phpstan-return TaskHandler<ClosureTask>|null */
 	public function getTaskHandler() : ?TaskHandler{
 		return $this->timingTask;
 	}
 
+	/** @phpstan-param TaskHandler<ClosureTask>|null $task */
 	public function setTaskHandler(?TaskHandler $task = null) : void{
 		$this->timingTask = $task;
 	}

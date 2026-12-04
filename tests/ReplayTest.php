@@ -12,6 +12,7 @@ use pocketmine\math\Vector3;
 use PHPUnit\Framework\TestCase;
 
 final class ReplayTest extends TestCase{
+	use PathHelpers;
 
 	private static function sampleReplay() : Replay{
 		$replay = new Replay("parkour", "world", new Vector3(0, 64, 0), 1_700_000_000, "Steve", "A run");
@@ -118,10 +119,9 @@ final class ReplayTest extends TestCase{
 		//one keyframe every 10 ticks over 40 ticks
 		self::assertSame(5, $path->count());
 		self::assertEqualsWithDelta(2.0, $path->getDuration(), 1e-9);
-		$first = $path->getKeyframe(0)?->getPosition();
-		self::assertNotNull($first);
+		$first = self::keyframe($path, 0)->getPosition();
 		self::assertEqualsWithDelta(64.0 + 1.62, $first->y, 1e-9);
-		self::assertEqualsWithDelta(10.0, $path->getLastKeyframe()?->getPosition()->x ?? 0, 1e-9);
+		self::assertEqualsWithDelta(10.0, self::keyframe($path, -1)->getPosition()->x, 1e-9);
 
 		$this->expectException(\InvalidArgumentException::class);
 		self::sampleReplay()->toCameraPath("Alex");

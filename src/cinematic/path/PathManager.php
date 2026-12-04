@@ -64,6 +64,10 @@ final class PathManager{
 					throw new \RuntimeException("cannot read file");
 				}
 				$path = CameraPath::fromJson($contents, $name);
+				if($path->getName() !== $name){
+					//the file name wins, so saving and deleting by name always hit this file
+					$path->rename($name);
+				}
 				$this->paths[strtolower($path->getName())] = $path;
 				$loaded++;
 			}catch(\Throwable $e){

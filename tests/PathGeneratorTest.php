@@ -11,6 +11,7 @@ use pocketmine\math\Vector3;
 use PHPUnit\Framework\TestCase;
 
 final class PathGeneratorTest extends TestCase{
+	use PathHelpers;
 
 	public function testFullOrbitLoopsAtTheRightRadius() : void{
 		$center = new Vector3(100, 64, 100);
@@ -36,10 +37,8 @@ final class PathGeneratorTest extends TestCase{
 
 	public function testSpiralChangesRadiusAndHeight() : void{
 		$path = PathGenerator::spiral("spiral", Vector3::zero(), 4.0, 12.0, 2.0, 20.0, 2.0, 10.0);
-		$first = $path->getKeyframe(0)?->getPosition();
-		$last = $path->getLastKeyframe()?->getPosition();
-		self::assertNotNull($first);
-		self::assertNotNull($last);
+		$first = self::keyframe($path, 0)->getPosition();
+		$last = self::keyframe($path, -1)->getPosition();
 		self::assertEqualsWithDelta(4.0, (new Vector3($first->x, 0, $first->z))->length(), 1e-6);
 		self::assertEqualsWithDelta(12.0, (new Vector3($last->x, 0, $last->z))->length(), 1e-6);
 		self::assertEqualsWithDelta(2.0, $first->y, 1e-6);
@@ -54,8 +53,8 @@ final class PathGeneratorTest extends TestCase{
 
 		$base = new Vector3(0, 64, 0);
 		$crane = PathGenerator::crane("crane", $base, 2.0, 30.0, 6.0);
-		self::assertEqualsWithDelta(66.0, $crane->getKeyframe(0)?->getPosition()->y ?? 0, 1e-9);
-		self::assertEqualsWithDelta(94.0, $crane->getLastKeyframe()?->getPosition()->y ?? 0, 1e-9);
+		self::assertEqualsWithDelta(66.0, self::keyframe($crane, 0)->getPosition()->y, 1e-9);
+		self::assertEqualsWithDelta(94.0, self::keyframe($crane, -1)->getPosition()->y, 1e-9);
 		//looks down at the base at the top of the move
 		self::assertGreaterThan(0.0, $crane->sample(6.0)->rotation->pitch);
 	}
