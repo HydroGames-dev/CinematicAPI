@@ -1,8 +1,12 @@
 name: Deploy website
 
+# Publishes docs/ when GitHub Pages is set to "GitHub Actions" (Settings → Pages → Source).
+# With "Deploy from a branch" GitHub publishes the branch itself and this workflow only checks the setting:
+#   - folder "/docs": docs/ is the site root, same as with this workflow;
+#   - folder "/ (root)": the site is under …/docs/; index.html, 404.html and .nojekyll at the repo root forward visitors there.
+
 on:
   push:
-    branches: [main, master]
     paths:
       - "docs/**"
       - ".github/workflows/pages.yml"
@@ -18,7 +22,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  source:
+    name: Check the Pages source
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    outputs:
+      build_type: ${{ steps.pages.outputs.build_type }}
+    steps:
+      - id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          type=$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq .build_type 2>/dev/null) || type="disabled"
+          echo "build_type=$type" >> "$GITHUB_OUTPUT"
+          case "$type" in
+            workflow) echo "GitHub Pages publishes from GitHub Actions: deploying docs/." ;;
+            legacy) echo "::notice::GitHub Pages publishes from a branch, so GitHub deploys it itself. Set Settings → Pages → Source to 'GitHub Actions' to deploy docs/ with this workflow." ;;
+            *) echo "::notice::GitHub Pages is not enabled. Enable it in Settings → Pages (Source: 'GitHub Actions')." ;;
+          esac
+
   deploy:
+    needs: source
+    if: needs.source.outputs.build_type == 'workflow'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

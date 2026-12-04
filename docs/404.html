@@ -10,6 +10,12 @@
 		(function () {
 			var segments = location.pathname.split('/').filter(Boolean);
 			var root = /\.github\.io$/.test(location.hostname) && segments.length ? '/' + segments[0] + '/' : '/';
+			// A link to …/docs/page.html (the address when GitHub Pages publishes the whole branch) while docs/ is the site root
+			var rest = location.pathname.slice(root.length);
+			if (/^docs(\/|$)/.test(rest) && rest !== 'docs/404.html') {
+				location.replace(root + rest.replace(/^docs\/?/, '') + location.search + location.hash);
+				return;
+			}
 			var base = document.createElement('base');
 			base.href = root;
 			document.head.appendChild(base);

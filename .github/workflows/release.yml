@@ -1,0 +1,44 @@
+name: Release
+
+# Push a tag named after the version in plugin.yml (for example v2.0.0) to publish a GitHub release with the plugin phar.
+# The phar is attached as CinematicAPI.phar, so this link always gives the newest one:
+# https://github.com/HydroGames-dev/CinematicAPI/releases/latest/download/CinematicAPI.phar
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          ini-values: phar.readonly=0
+          coverage: none
+
+      - name: Check the version
+        run: |
+          version=$(sed -nE 's/^version:[[:space:]]*"?([^"#[:space:]]+)"?.*$/\1/p' plugin.yml | head -n 1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in plugin.yml"
+            exit 1
+          fi
+
+      - name: Build
+        run: php build/build-phar.php build/out/CinematicAPI.phar
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 == "## " v {on=1; next} /^## / {on=0} on' CHANGELOG.md)
+          [ -n "$notes" ] || notes="CinematicAPI $GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" build/out/CinematicAPI.phar --title "CinematicAPI $GITHUB_REF_NAME" --notes "$notes" --verify-tag
