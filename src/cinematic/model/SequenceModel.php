@@ -19,7 +19,7 @@ use function count;
  * )->loop());
  * ```
  */
-final class SequenceModel implements CameraModel{
+final class SequenceModel implements CameraModel, Invalidatable{
 
 	/**
 	 * @var CameraModel[]
@@ -29,6 +29,7 @@ final class SequenceModel implements CameraModel{
 	private int $index = 0;
 	private bool $loop = false;
 	private bool $clearOnFinish = true;
+	private bool $invalidated = false;
 	private bool $running = false;
 
 	/**
@@ -83,6 +84,10 @@ final class SequenceModel implements CameraModel{
 		return $this->index;
 	}
 
+	public function isInvalidated() : bool{
+		return $this->invalidated;
+	}
+
 	public function shouldClearOnFinish() : bool{
 		return $this->clearOnFinish;
 	}
@@ -90,6 +95,7 @@ final class SequenceModel implements CameraModel{
 	public function start(Camera $camera) : void{
 		$this->index = 0;
 		$this->running = true;
+		$this->invalidated = false;
 		$this->models[0]->start($camera);
 	}
 
@@ -100,6 +106,11 @@ final class SequenceModel implements CameraModel{
 		$current = $this->models[$this->index];
 		if($current->tick($camera, $deltaSeconds)){
 			return true;
+		}
+		if($current instanceof Invalidatable && $current->isInvalidated()){
+			$current->stop($camera, StopReason::INVALID);
+			$this->invalidated = true;
+			return false;
 		}
 		$current->stop($camera, StopReason::FINISHED);
 		$next = $this->index + 1;
@@ -119,7 +130,7 @@ final class SequenceModel implements CameraModel{
 			return;
 		}
 		$this->running = false;
-		if($reason !== StopReason::FINISHED){
+		if($reason !== StopReason::FINISHED && !$this->invalidated){
 			$this->models[$this->index]->stop($camera, $reason);
 		}
 		foreach($this->stopListeners as $listener){

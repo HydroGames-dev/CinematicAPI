@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace cinematic\model;
 
 /**
- * Classic isometric (diablo-like) view: 45° yaw, ~35° pitch.
+ * Classic isometric (diablo-like) view: the camera looks diagonally towards the north-east (yaw 225°) from
+ * ~35° above (arctan of 1/√2, the true isometric angle).
  *
  * ```php
  * $camera->play(IsometricModel::following($player)->distance(16));

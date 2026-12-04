@@ -59,6 +59,22 @@ final class PathManagerTest extends TestCase{
 		self::assertFalse($fresh->delete("Intro"));
 	}
 
+	public function testReloadForgetsDeletedFilesButKeepsCodePaths() : void{
+		$manager = $this->manager();
+		$manager->save(CameraPath::create("Saved")->point(Vector3::zero()));
+		$manager->register(CameraPath::create("code")->point(Vector3::zero()));
+		unlink($this->directory . "/Saved.json");
+		self::assertSame(0, $manager->reload());
+		self::assertSame(["code"], $manager->getNames());
+	}
+
+	public function testDeleteIgnoresLetterCase() : void{
+		$manager = $this->manager();
+		$manager->save(CameraPath::create("Intro")->point(Vector3::zero()));
+		self::assertTrue($manager->delete("INTRO"));
+		self::assertFileDoesNotExist($this->directory . "/Intro.json");
+	}
+
 	public function testRegisteredPathsAreNotSaved() : void{
 		$manager = $this->manager();
 		$manager->register(CameraPath::create("memory")->point(Vector3::zero()));

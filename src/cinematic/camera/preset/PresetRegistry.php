@@ -12,7 +12,7 @@ use function array_map;
 use function array_search;
 use function array_values;
 use function implode;
-use function str_contains;
+use function str_starts_with;
 
 /**
  * Holds every camera preset known to the server.
@@ -66,7 +66,7 @@ final class PresetRegistry{
 	}
 
 	public static function isVanilla(string $name) : bool{
-		return str_contains($name, "minecraft:");
+		return str_starts_with($name, "minecraft:");
 	}
 
 	/**

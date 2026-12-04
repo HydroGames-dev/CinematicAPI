@@ -9,6 +9,7 @@ use cinematic\camera\preset\PresetRegistry;
 use cinematic\math\Rotation;
 use cinematic\model\CameraModel;
 use cinematic\model\FollowModel;
+use cinematic\model\Invalidatable;
 use cinematic\model\OrbitModel;
 use cinematic\model\PovModel;
 use cinematic\model\StopReason;
@@ -461,14 +462,17 @@ final class Camera{
 		if($model === null){
 			return;
 		}
+		$failed = false;
 		try{
 			$alive = $model->tick($this, $deltaSeconds);
 		}catch(\Throwable $e){
 			Server::getInstance()->getLogger()->logException($e);
 			$alive = false;
+			$failed = true;
 		}
 		if(!$alive && $this->model === $model){
-			$this->finishModel(StopReason::FINISHED);
+			$invalid = $failed || ($model instanceof Invalidatable && $model->isInvalidated());
+			$this->finishModel($invalid ? StopReason::INVALID : StopReason::FINISHED);
 		}
 	}
 
@@ -489,7 +493,7 @@ final class Camera{
 		$this->model = null;
 		$model->stop($this, $reason);
 		//a stop listener may have started another model
-		if($reason === StopReason::FINISHED && $this->model === null && $model->shouldClearOnFinish()){
+		if(($reason === StopReason::FINISHED || $reason === StopReason::INVALID) && $this->model === null && $model->shouldClearOnFinish()){
 			$this->clear();
 		}
 	}

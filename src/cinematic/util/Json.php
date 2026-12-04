@@ -106,8 +106,8 @@ final class Json{
 		if(is_bool($value)){
 			return $value;
 		}
-		if($value === 1 || $value === 0){
-			return $value === 1;
+		if($value === 1 || $value === 0 || $value === 1.0 || $value === 0.0){
+			return $value == 1;
 		}
 		if(is_string($value)){
 			switch(strtolower(trim($value))){

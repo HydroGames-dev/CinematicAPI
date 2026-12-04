@@ -401,9 +401,12 @@ final class CameraPath{
 		return CameraMath::lerpVector($p1, $p2, $u);
 	}
 
-	/** Approximate length (in blocks) of the segment leaving keyframe $index. */
+	/**
+	 * Approximate length (in blocks) of the segment leaving keyframe $index. For step paths (which cut instead of
+	 * moving) this is the straight distance between the two keyframes.
+	 */
 	public function getSegmentLength(int $index, int $resolution = 16) : float{
-		if(!$this->hasSegment($index) || $this->interpolation === Interpolation::STEP){
+		if(!$this->hasSegment($index)){
 			return 0.0;
 		}
 		$to = ($index + 1) % count($this->keyframes);
@@ -446,6 +449,10 @@ final class CameraPath{
 		for($k = 1; $k < $count; ++$k){
 			$source = $old[$count - $k];
 			$reversed[$k]->duration($source->getDuration())->ease($source->getEase());
+		}
+		if($count > 0){
+			//the closing segment of a loop (last -> first) is the original closing segment, travelled backwards
+			$reversed[0]->duration($old[0]->getDuration())->ease($old[0]->getEase());
 		}
 		$copy->keyframes = array_values($reversed);
 		return $copy;

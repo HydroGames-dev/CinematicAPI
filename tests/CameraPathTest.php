@@ -141,6 +141,30 @@ final class CameraPathTest extends TestCase{
 		self::assertVector(new Vector3(0, 10, 0), $reversed->sample(1000)->position);
 	}
 
+	public function testReversedLoopKeepsSegmentTimings() : void{
+		$path = CameraPath::create("loop")
+			->interpolation(Interpolation::LINEAR)
+			->loop()
+			->point(new Vector3(0, 0, 0), 0, 0, 4.0) //closing segment C -> A takes 4s
+			->point(new Vector3(10, 0, 0), 0, 0, 1.0) //A -> B takes 1s
+			->point(new Vector3(10, 0, 10), 0, 0, 2.0); //B -> C takes 2s
+		$reversed = $path->reversed();
+		self::assertEqualsWithDelta($path->getDuration(), $reversed->getDuration(), 1e-9);
+		//reversed order C, B, A: C -> B 2s, B -> A 1s, closing A -> C 4s
+		self::assertSame([0.0, 2.0, 3.0], $reversed->getKeyframeTimes());
+		self::assertEqualsWithDelta(4.0, self::keyframe($reversed, 0)->getDuration(), 1e-9);
+	}
+
+	public function testStepPathsHaveALength() : void{
+		$path = CameraPath::create("cuts")
+			->interpolation(Interpolation::STEP)
+			->point(new Vector3(0, 0, 0), 0, 0, 0.0)
+			->point(new Vector3(0, 0, 10), 0, 0, 1.0);
+		self::assertEqualsWithDelta(10.0, $path->getLength(), 1e-9);
+		$path->setSpeed(5.0);
+		self::assertEqualsWithDelta(2.0, $path->getDuration(), 1e-9);
+	}
+
 	public function testCopyIsIndependent() : void{
 		$path = self::threePointPath();
 		$copy = $path->copy("other");

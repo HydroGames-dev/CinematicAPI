@@ -8,6 +8,7 @@ use cinematic\camera\CameraManager;
 use cinematic\model\StopReason;
 use pocketmine\player\Player;
 use Symfony\Component\Filesystem\Path;
+use function array_filter;
 use function array_values;
 use function basename;
 use function file_exists;
@@ -32,6 +33,12 @@ final class CutsceneManager{
 	 * @phpstan-var array<string, Cutscene>
 	 */
 	private array $cutscenes = [];
+
+	/**
+	 * Lower-case names of the cutscenes that were loaded from (or saved to) a file.
+	 * @phpstan-var array<string, true>
+	 */
+	private array $fromFiles = [];
 
 	/**
 	 * @var CutscenePlayer[]
@@ -61,6 +68,11 @@ final class CutsceneManager{
 	 * @return int number of files loaded
 	 */
 	public function reload() : int{
+		//forget cutscenes whose file was deleted; ones registered from code are kept
+		foreach($this->fromFiles as $key => $_){
+			unset($this->cutscenes[$key]);
+		}
+		$this->fromFiles = [];
 		$loaded = 0;
 		foreach(glob(Path::join($this->directory, "*.json")) ?: [] as $file){
 			try{
@@ -68,7 +80,10 @@ final class CutsceneManager{
 				if($contents === false){
 					throw new \RuntimeException("cannot read file");
 				}
-				$this->register(Cutscene::fromJson($contents, basename($file, ".json")));
+				$name = basename($file, ".json");
+				//the file name wins, so saving and deleting by name always hit this file
+				$this->register(Cutscene::fromJson($contents, $name)->rename($name));
+				$this->fromFiles[strtolower($name)] = true;
 				$loaded++;
 			}catch(\Throwable $e){
 				$this->logger->error("Could not load cutscene " . basename($file) . ": " . $e->getMessage());
@@ -107,11 +122,16 @@ final class CutsceneManager{
 		}
 		file_put_contents(Path::join($this->directory, $cutscene->getName() . ".json"), $cutscene->toJson());
 		$this->register($cutscene);
+		$this->fromFiles[strtolower($cutscene->getName())] = true;
 	}
 
 	public function delete(string $name) : bool{
-		$known = isset($this->cutscenes[strtolower($name)]);
-		unset($this->cutscenes[strtolower($name)]);
+		$key = strtolower($name);
+		$known = $this->cutscenes[$key] ?? null;
+		//use the stored spelling so the file is found on case-sensitive file systems
+		$name = $known?->getName() ?? $name;
+		unset($this->cutscenes[$key], $this->fromFiles[$key]);
+		$known = $known !== null;
 		if(self::isValidName($name)){
 			$file = Path::join($this->directory, $name . ".json");
 			if(file_exists($file)){
@@ -158,11 +178,18 @@ final class CutsceneManager{
 	}
 
 	public function getPlayback(Player $player) : ?CutscenePlayer{
-		return $this->active[spl_object_id($player)] ?? null;
+		$id = spl_object_id($player);
+		$playback = $this->active[$id] ?? null;
+		if($playback !== null && !$playback->isRunning()){
+			//stopped directly through CutscenePlayer::stop()
+			unset($this->active[$id]);
+			return null;
+		}
+		return $playback;
 	}
 
 	public function isWatching(Player $player) : bool{
-		return isset($this->active[spl_object_id($player)]);
+		return $this->getPlayback($player) !== null;
 	}
 
 	public function stop(Player $player, StopReason $reason = StopReason::STOPPED) : bool{
@@ -190,7 +217,7 @@ final class CutsceneManager{
 	 * @phpstan-return list<CutscenePlayer>
 	 */
 	public function getActive() : array{
-		return array_values($this->active);
+		return array_values(array_filter($this->active, fn(CutscenePlayer $playback) => $playback->isRunning()));
 	}
 
 	public function stopAll() : void{

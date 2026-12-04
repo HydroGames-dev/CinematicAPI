@@ -121,15 +121,33 @@ final class EffectAction implements CutsceneAction{
 		//validate eagerly so broken files are reported when loading, not mid-cutscene
 		if($type === "fade"){
 			Colors::parse(Json::string($data["color"] ?? "#000000", "color"));
+			self::validateNumbers($data, "fadeIn", "stay", "fadeOut");
 		}elseif($type === "shake"){
 			ShakeType::fromString(Json::string($data["shakeType"] ?? "rotational", "shakeType"));
+			self::validateNumbers($data, "intensity", "duration");
 		}elseif($type === "fov"){
 			Ease::fromString(Json::string($data["ease"] ?? "linear", "ease"));
+			self::validateNumbers($data, "fov", "duration");
+			if(isset($data["reset"])){
+				Json::bool($data["reset"], "reset");
+			}
 		}elseif($type === "hud" && count(Json::array($data["elements"] ?? [], "elements")) > 0){
 			foreach(Json::array($data["elements"], "elements") as $name){
 				Hud::fromString(Json::string($name, "elements"));
 			}
 		}
 		return $self;
+	}
+
+	/**
+	 * @param mixed[] $data
+	 * @throws \InvalidArgumentException if a present value is not a number >= 0
+	 */
+	private static function validateNumbers(array $data, string ...$keys) : void{
+		foreach($keys as $key){
+			if(isset($data[$key]) && Json::float($data[$key], $key) < 0){
+				throw new \InvalidArgumentException("\"$key\" cannot be negative");
+			}
+		}
 	}
 }

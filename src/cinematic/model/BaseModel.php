@@ -22,7 +22,7 @@ use function min;
  *
  * Subclasses only implement {@see BaseModel::compute()}.
  */
-abstract class BaseModel implements CameraModel{
+abstract class BaseModel implements CameraModel, Invalidatable{
 	public const TICK_SECONDS = 0.05;
 
 	protected float $elapsed = 0.0;
@@ -35,6 +35,7 @@ abstract class BaseModel implements CameraModel{
 	private int $ticksSinceUpdate = 0;
 	private float $timeSinceUpdate = 0.0;
 	private bool $running = false;
+	private bool $invalidated = false;
 
 	/**
 	 * @var \Closure[]
@@ -106,6 +107,9 @@ abstract class BaseModel implements CameraModel{
 
 	public function isRunning() : bool{ return $this->running; }
 
+	/** Whether the model stopped because its target became invalid (see {@see Invalidatable}). */
+	public function isInvalidated() : bool{ return $this->invalidated; }
+
 	/** 0..1 when a duration is set, otherwise 0. */
 	public function getProgress() : float{
 		return $this->duration === null || $this->duration <= 0 ? 0.0 : min(1.0, $this->elapsed / $this->duration);
@@ -116,6 +120,7 @@ abstract class BaseModel implements CameraModel{
 		$this->ticksSinceUpdate = 0;
 		$this->timeSinceUpdate = 0.0;
 		$this->running = true;
+		$this->invalidated = false;
 		$this->lastPosition = null;
 		$this->lastRotation = null;
 		$this->onStart($camera);
@@ -132,6 +137,7 @@ abstract class BaseModel implements CameraModel{
 		$this->elapsed += $deltaSeconds;
 		$this->timeSinceUpdate += $deltaSeconds;
 		if(!$this->isValid($camera)){
+			$this->invalidated = true;
 			return false;
 		}
 		$finished = $this->duration !== null && $this->elapsed >= $this->duration;

@@ -196,6 +196,7 @@ final class PathPlayback implements CameraModel{
 		$this->ticksSinceUpdate = 0;
 		$this->lastYaw = null;
 		$this->lastFov = null;
+		$this->fovChanged = false;
 		$this->loops = 0;
 
 		$this->sendSample($camera, $this->path->sample(0.0), 0.0);

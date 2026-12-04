@@ -28,6 +28,20 @@ final class CameraMathTest extends TestCase{
 		self::assertEqualsWithDelta(-45.0, Rotation::lookAt($origin, new Vector3(0, 74, 10))->pitch, 1e-6);
 	}
 
+	public function testOrbitAnglesTurnClockwiseSeenFromAbove() : void{
+		//map view: north (-Z) at the top, east (+X) on the right; clockwise is south -> west -> north -> east
+		$center = Vector3::zero();
+		$south = CameraMath::orbitPoint($center, 1.0, 0.0);
+		$west = CameraMath::orbitPoint($center, 1.0, 90.0);
+		$north = CameraMath::orbitPoint($center, 1.0, 180.0);
+		self::assertEqualsWithDelta(1.0, $south->z, 1e-9);
+		self::assertEqualsWithDelta(-1.0, $west->x, 1e-9);
+		self::assertEqualsWithDelta(-1.0, $north->z, 1e-9);
+		//screen coordinates (x right, y down) = (x, z); a positive cross product means clockwise on screen
+		$cross = ($west->x - $south->x) * ($north->z - $west->z) - ($west->z - $south->z) * ($north->x - $west->x);
+		self::assertGreaterThan(0.0, $cross);
+	}
+
 	public function testDirectionRoundTrip() : void{
 		foreach([[0.0, 0.0], [90.0, 0.0], [45.0, 30.0], [200.0, -60.0]] as [$yaw, $pitch]){
 			$direction = (new Rotation($yaw, $pitch))->toDirection();

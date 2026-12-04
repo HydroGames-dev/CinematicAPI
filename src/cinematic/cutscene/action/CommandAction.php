@@ -8,6 +8,7 @@ use cinematic\cutscene\CutscenePlayer;
 use cinematic\util\Json;
 use pocketmine\console\ConsoleCommandSender;
 use function ltrim;
+use function strtolower;
 
 /**
  * Runs a command, as the console (default) or as the viewer. Supports placeholders: `give {player} diamond 1`.
@@ -43,6 +44,10 @@ final class CommandAction implements CutsceneAction{
 	 * @param mixed[] $data
 	 */
 	public static function fromArray(array $data) : self{
-		return new self(Json::string($data["command"] ?? "", "command"), ($data["as"] ?? "console") !== "player");
+		$as = strtolower(Json::string($data["as"] ?? "console", "as"));
+		if($as !== "console" && $as !== "player"){
+			throw new \InvalidArgumentException("\"as\" must be \"console\" or \"player\", got \"$as\"");
+		}
+		return new self(Json::string($data["command"] ?? "", "command"), $as === "console");
 	}
 }

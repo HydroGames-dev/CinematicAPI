@@ -35,12 +35,18 @@ final class Colors{
 		if($color instanceof Color){
 			return $color;
 		}
+		//DyeColor::BLACK is #1d1d21 and WHITE #f0f0f0, but cinematic black/white fades should be pure (as in 1.x)
+		if($color === DyeColor::BLACK){
+			return new Color(0, 0, 0);
+		}
+		if($color === DyeColor::WHITE){
+			return new Color(255, 255, 255);
+		}
 		if($color instanceof DyeColor){
 			return $color->getRgbValue();
 		}
 		$value = strtolower(trim($color));
 		if($value === "black"){
-			//DyeColor::BLACK is #1d1d21, but a cinematic "black" fade should be pure black
 			return new Color(0, 0, 0);
 		}
 		if($value === "white"){

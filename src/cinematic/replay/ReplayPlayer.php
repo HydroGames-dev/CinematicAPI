@@ -203,9 +203,24 @@ final class ReplayPlayer{
 		return $this;
 	}
 
-	/** Put viewers in spectator mode while watching (default true). Takes effect for viewers added afterwards. */
+	/**
+	 * Put viewers in spectator mode while watching (default true). Applies to current viewers immediately; turning it
+	 * off gives them back the game mode they had before watching.
+	 */
 	public function spectatorMode(bool $spectator = true) : self{
 		$this->spectatorMode = $spectator;
+		if($this->running){
+			foreach($this->viewers as $id => $viewer){
+				$state = $this->viewerStates[$id] ?? null;
+				if($state === null || !$viewer->isConnected()){
+					continue;
+				}
+				$gamemode = $spectator ? GameMode::SPECTATOR : $state[0];
+				if($viewer->getGamemode() !== $gamemode){
+					$viewer->setGamemode($gamemode);
+				}
+			}
+		}
 		return $this;
 	}
 

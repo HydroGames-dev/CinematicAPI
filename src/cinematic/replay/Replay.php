@@ -107,6 +107,11 @@ final class Replay{
 
 	public function getAuthor() : string{ return $this->author; }
 
+	public function setAuthor(string $author) : self{
+		$this->author = $author;
+		return $this;
+	}
+
 	public function getDescription() : string{ return $this->description; }
 
 	public function describe(string $description) : self{

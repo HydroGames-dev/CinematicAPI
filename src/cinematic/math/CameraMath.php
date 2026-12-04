@@ -58,7 +58,8 @@ final class CameraMath{
 
 	/**
 	 * Returns the point on a horizontal circle around $center.
-	 * Angle 0 is south (+Z) and increases counter-clockwise seen from above, matching yaw.
+	 * Angle 0 is south (+Z), 90 west, 180 north, 270 east (matching yaw): increasing angles turn clockwise seen from
+	 * above with north at the top.
 	 */
 	public static function orbitPoint(Vector3 $center, float $radius, float $angleDegrees, float $height = 0.0) : Vector3{
 		$rad = deg2rad($angleDegrees);

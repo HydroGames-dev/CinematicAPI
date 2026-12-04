@@ -162,7 +162,8 @@ final class ModelFactory{
 			if($lookAt !== null){
 				$model->lookAt($lookAt);
 			}elseif($p->has("yaw") || $p->has("pitch")){
-				$model->rotation($p->float("yaw", 0.0), $p->float("pitch", 0.0));
+				$viewer = $p->getViewer()?->getLocation();
+				$model->rotation($p->float("yaw", $viewer->yaw ?? 0.0), $p->float("pitch", $viewer->pitch ?? 0.0));
 			}
 			return $model;
 		}, "Static camera at a position, optionally looking at a point", "static");
@@ -218,7 +219,8 @@ final class ModelFactory{
 		$fixedAngle = fn(string $class) : \Closure => function(ModelParams $p) use ($class) : CameraModel{
 			$model = $class::following($p->anchor("target"));
 			if($p->has("yaw") || $p->has("pitch")){
-				$model->angle($p->float("yaw", 0.0), $p->float("pitch", 45.0));
+				//a missing half keeps the model's own default (e.g. top-down's straight-down pitch)
+				$model->angle($p->float("yaw", $model->getYaw()), $p->float("pitch", $model->getPitch()));
 			}
 			$p->withFloat("distance", fn(float $v) => $model->distance($v));
 			$p->withFloat("smoothing", fn(float $v) => $model->smoothing($v));

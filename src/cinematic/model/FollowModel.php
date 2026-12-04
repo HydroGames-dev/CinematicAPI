@@ -23,7 +23,9 @@ final class FollowModel extends BaseModel{
 	private float $distance = 5.0;
 	private float $height = 2.0;
 	private float $side = 0.0;
-	private float $lookHeight = 0.0;
+	/** null = the target's eye height */
+	private ?float $lookHeight = null;
+	private float $resolvedLookHeight = 1.6;
 	private float $smoothing = 8.0;
 	private ?float $fixedYaw = null;
 	private ?Vector3 $current = null;
@@ -58,8 +60,8 @@ final class FollowModel extends BaseModel{
 		return $this;
 	}
 
-	/** Height above the feet that the camera aims at (default: eye level). */
-	public function lookHeight(float $blocks) : self{
+	/** Height above the feet that the camera aims at; null (the default) = the target's eye level. */
+	public function lookHeight(?float $blocks) : self{
 		$this->lookHeight = $blocks;
 		return $this;
 	}
@@ -78,10 +80,8 @@ final class FollowModel extends BaseModel{
 
 	protected function onStart(Camera $camera) : void{
 		$this->current = null;
-		if($this->lookHeight === 0.0){
-			$entity = $this->target->getEntity();
-			$this->lookHeight = $entity !== null ? $entity->getEyeHeight() : 1.6;
-		}
+		$entity = $this->target->getEntity();
+		$this->resolvedLookHeight = $this->lookHeight ?? ($entity !== null ? $entity->getEyeHeight() : 1.6);
 	}
 
 	protected function isValid(Camera $camera) : bool{
@@ -100,6 +100,6 @@ final class FollowModel extends BaseModel{
 		}else{
 			$this->current = CameraMath::lerpVector($this->current, $desired, CameraMath::smoothingFactor($this->smoothing, $deltaSeconds));
 		}
-		return $this->shotLookingAt($this->current, $feet->add(0, $this->lookHeight, 0));
+		return $this->shotLookingAt($this->current, $feet->add(0, $this->resolvedLookHeight, 0));
 	}
 }

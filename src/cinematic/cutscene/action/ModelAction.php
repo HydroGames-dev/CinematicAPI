@@ -8,6 +8,8 @@ use cinematic\Cinematic;
 use cinematic\cutscene\CutscenePlayer;
 use cinematic\model\BaseModel;
 use cinematic\model\CameraModel;
+use cinematic\model\SequenceModel;
+use cinematic\path\PathPlayback;
 use cinematic\util\Json;
 use pocketmine\player\Player;
 
@@ -54,7 +56,8 @@ final class ModelAction implements CutsceneAction{
 	public function execute(CutscenePlayer $playback) : void{
 		$viewer = $playback->getViewer();
 		$model = $this->factory !== null ? ($this->factory)($viewer) : Cinematic::models()->create($this->modelType ?? "fixed", $this->params, $viewer);
-		if($model instanceof BaseModel){
+		//the cutscene decides when the view returns to the player, not the model
+		if($model instanceof BaseModel || $model instanceof PathPlayback || $model instanceof SequenceModel){
 			$model->clearOnFinish(false);
 		}
 		$playback->getCamera()->play($model);

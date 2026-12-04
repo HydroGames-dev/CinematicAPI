@@ -59,14 +59,15 @@ class OrbitModel extends BaseModel{
 		return $this;
 	}
 
-	/** Degrees per second. Negative values orbit clockwise (seen from above). */
+	/** Degrees per second. Positive values orbit clockwise seen from above (north at the top), negative counter-clockwise. */
 	public function speed(float $degreesPerSecond) : static{
 		$this->speed = $degreesPerSecond;
 		return $this;
 	}
 
+	/** Sets the direction while keeping the speed: clockwise or counter-clockwise seen from above (north at the top). */
 	public function clockwise(bool $clockwise = true) : static{
-		$this->speed = $clockwise ? -abs($this->speed) : abs($this->speed);
+		$this->speed = $clockwise ? abs($this->speed) : -abs($this->speed);
 		return $this;
 	}
 

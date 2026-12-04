@@ -18,6 +18,7 @@ final class PresetTest extends TestCase{
 		self::assertSame(0, $registry->getIndex("free"));
 		self::assertTrue($registry->has("third_person"));
 		self::assertTrue(PresetRegistry::isVanilla("minecraft:free"));
+		self::assertFalse(PresetRegistry::isVanilla("myserver:minecraft:free"));
 		self::assertFalse($registry->unregister("minecraft:free", false));
 	}
 

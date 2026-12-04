@@ -92,8 +92,14 @@ final class ReplayManager{
 		if(!self::isValidName($name)){
 			throw new \InvalidArgumentException("Invalid replay name \"$name\" (letters, digits, _ - . only, max 64)");
 		}
-		if(isset($this->recorders[strtolower($name)])){
-			throw new \InvalidArgumentException("A recording called \"$name\" is already running");
+		$existing = $this->recorders[strtolower($name)] ?? null;
+		if($existing !== null){
+			if($existing->isRecording()){
+				throw new \InvalidArgumentException("A recording called \"$name\" is already running");
+			}
+			//prepared but never started: release the name
+			$existing->discard();
+			unset($this->recorders[strtolower($name)]);
 		}
 		$recorder = new ReplayRecorder($name, $world, function(ReplayRecorder $recorder, ?Replay $replay) : void{
 			if(($this->recorders[strtolower($recorder->getName())] ?? null) === $recorder){
@@ -183,6 +189,10 @@ final class ReplayManager{
 			throw new \InvalidArgumentException("Cannot read $file");
 		}
 		$replay = Replay::decode($contents, $name);
+		if($replay->getName() !== $name){
+			//the file name wins, so saving and deleting by name always hit this file
+			$replay->rename($name);
+		}
 		return $this->cache[strtolower($name)] = $replay;
 	}
 

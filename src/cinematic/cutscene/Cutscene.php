@@ -88,6 +88,11 @@ final class Cutscene{
 
 	public function getName() : string{ return $this->name; }
 
+	public function rename(string $name) : self{
+		$this->name = $name;
+		return $this;
+	}
+
 	public function getDescription() : string{ return $this->description; }
 
 	public function description(string $description) : self{

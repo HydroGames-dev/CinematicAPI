@@ -103,7 +103,7 @@ final class Preset{
 		return $this;
 	}
 
-	/** Whether the camera snaps instantly onto the target set with Camera::target(). */
+	/** Whether the camera snaps instantly onto the target set with Camera::targetEntity(). */
 	public function snapToTarget(?bool $snap) : self{
 		$this->snapToTarget = $snap;
 		return $this;

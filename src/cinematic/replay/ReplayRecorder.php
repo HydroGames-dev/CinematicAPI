@@ -210,6 +210,7 @@ final class ReplayRecorder{
 
 	public function author(string $author) : self{
 		$this->author = $author;
+		$this->replay?->setAuthor($author);
 		return $this;
 	}
 

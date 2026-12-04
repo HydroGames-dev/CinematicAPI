@@ -52,6 +52,10 @@ class FixedAngleModel extends BaseModel{
 		return $this;
 	}
 
+	public function getYaw() : float{ return $this->yaw; }
+
+	public function getPitch() : float{ return $this->pitch; }
+
 	/** Distance from the target in blocks. */
 	public function distance(float $blocks) : static{
 		$this->distance = $blocks;

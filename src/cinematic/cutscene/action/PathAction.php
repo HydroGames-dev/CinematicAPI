@@ -11,16 +11,28 @@ use cinematic\path\PathPlayback;
 use cinematic\path\PlaybackMode;
 use cinematic\util\Json;
 use function is_array;
+use function max;
 use function is_string;
 
 /** Plays a camera path, referenced by name or embedded in the cutscene. */
 final class PathAction implements CutsceneAction{
 
+	/** Same lower bound as {@see PathPlayback::speed()}. */
+	private const MIN_SPEED = 0.01;
+
+	/**
+	 * @throws \InvalidArgumentException if the speed is not positive
+	 */
 	public function __construct(
 		private CameraPath|string $path,
 		private PlaybackMode $mode = PlaybackMode::SMOOTH,
 		private float $speed = 1.0
-	){}
+	){
+		if($speed <= 0){
+			throw new \InvalidArgumentException("Path speed must be greater than 0, got $speed");
+		}
+		$this->speed = max(self::MIN_SPEED, $speed);
+	}
 
 	public function getType() : string{
 		return "path";

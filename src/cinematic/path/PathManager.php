@@ -31,6 +31,12 @@ final class PathManager{
 	 */
 	private array $paths = [];
 
+	/**
+	 * Lower-case names of the paths that were loaded from (or saved to) a file.
+	 * @phpstan-var array<string, true>
+	 */
+	private array $fromFiles = [];
+
 	public function __construct(
 		private string $directory,
 		private \Logger $logger
@@ -55,6 +61,11 @@ final class PathManager{
 	 * @return int number of files loaded
 	 */
 	public function reload() : int{
+		//forget paths whose file was deleted; ones registered from code are kept
+		foreach($this->fromFiles as $key => $_){
+			unset($this->paths[$key]);
+		}
+		$this->fromFiles = [];
 		$loaded = 0;
 		foreach(glob(Path::join($this->directory, "*.json")) ?: [] as $file){
 			$name = basename($file, ".json");
@@ -68,7 +79,8 @@ final class PathManager{
 					//the file name wins, so saving and deleting by name always hit this file
 					$path->rename($name);
 				}
-				$this->paths[strtolower($path->getName())] = $path;
+				$this->paths[strtolower($name)] = $path;
+				$this->fromFiles[strtolower($name)] = true;
 				$loaded++;
 			}catch(\Throwable $e){
 				$this->logger->error("Could not load camera path " . basename($file) . ": " . $e->getMessage());
@@ -101,11 +113,16 @@ final class PathManager{
 		}
 		file_put_contents($this->getFile($path->getName()), $path->toJson());
 		$this->register($path);
+		$this->fromFiles[strtolower($path->getName())] = true;
 	}
 
 	public function delete(string $name) : bool{
-		$known = isset($this->paths[strtolower($name)]);
-		unset($this->paths[strtolower($name)]);
+		$key = strtolower($name);
+		$known = $this->paths[$key] ?? null;
+		//use the stored spelling so the file is found on case-sensitive file systems
+		$name = $known?->getName() ?? $name;
+		unset($this->paths[$key], $this->fromFiles[$key]);
+		$known = $known !== null;
 		if(self::isValidName($name)){
 			$file = $this->getFile($name);
 			if(file_exists($file)){
