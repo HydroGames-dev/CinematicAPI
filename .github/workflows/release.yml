@@ -1,15 +1,26 @@
 name: Release
 
-# Push a tag named after the version in plugin.yml (for example v2.0.0) to publish a GitHub release with the plugin phar.
-# The phar is attached as CinematicAPI.phar, so this link always gives the newest one:
-# https://github.com/HydroGames-dev/CinematicAPI/releases/latest/download/CinematicAPI.phar
+# Publishes a GitHub release with the plugin phar, attached as CinematicAPI.phar, so this link always gives the
+# newest one: https://github.com/HydroGames-dev/CinematicAPI/releases/latest/download/CinematicAPI.phar
+#
+# Any of these works:
+#   - Actions → Release → Run workflow: releases the version in plugin.yml (creates the tag v<version>).
+#   - Push a tag named after the version: git tag v2.0.0 && git push origin v2.0.0
+#   - Publish a release in the GitHub web page (tag v<version>): the phar is added to it.
 
 on:
+  workflow_dispatch:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -24,13 +35,22 @@ jobs:
           ini-values: phar.readonly=0
           coverage: none
 
-      - name: Check the version
+      - name: Version and tag
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           version=$(sed -nE 's/^version:[[:space:]]*"?([^"#[:space:]]+)"?.*$/\1/p' plugin.yml | head -n 1)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in plugin.yml"
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) tag="v$version" ;;
+            release) tag="$RELEASE_TAG" ;;
+            *) tag="$GITHUB_REF_NAME" ;;
+          esac
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::Tag $tag does not match version $version in plugin.yml"
             exit 1
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Build
         run: php build/build-phar.php build/out/CinematicAPI.phar
@@ -38,7 +58,14 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 == "## " v {on=1; next} /^## / {on=0} on' CHANGELOG.md)
-          [ -n "$notes" ] || notes="CinematicAPI $GITHUB_REF_NAME"
-          gh release create "$GITHUB_REF_NAME" build/out/CinematicAPI.phar --title "CinematicAPI $GITHUB_REF_NAME" --notes "$notes" --verify-tag
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" build/out/CinematicAPI.phar --clobber
+            echo "Added CinematicAPI.phar to the release $TAG"
+          else
+            notes=$(awk -v v="${TAG#v}" '$0 == "## " v {on=1; next} /^## / {on=0} on' CHANGELOG.md)
+            [ -n "$notes" ] || notes="CinematicAPI $TAG"
+            gh release create "$TAG" build/out/CinematicAPI.phar --title "CinematicAPI $TAG" --notes "$notes" --target "$GITHUB_SHA"
+            echo "Published the release $TAG"
+          fi

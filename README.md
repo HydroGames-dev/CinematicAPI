@@ -122,7 +122,11 @@ composer build-phar   # writes build/out/CinematicAPI_v<version>.phar
 
 ### Releases
 
-Push a tag named after the `version` in `plugin.yml` (for example `git tag v2.0.0 && git push origin v2.0.0`). The release workflow builds the phar and publishes a GitHub release with it as `CinematicAPI.phar`, so <https://github.com/HydroGames-dev/CinematicAPI/releases/latest/download/CinematicAPI.phar> always points to the newest one.
+The release workflow builds the phar and publishes a GitHub release with it as `CinematicAPI.phar`, so <https://github.com/HydroGames-dev/CinematicAPI/releases/latest/download/CinematicAPI.phar> always points to the newest one. Start it in any of these ways; the tag must be `v` + the `version` in `plugin.yml`:
+
+- **Actions → Release → Run workflow** (creates the tag `v<version>` on the chosen branch);
+- push a tag: `git tag v2.0.0 && git push origin v2.0.0`;
+- publish a release on GitHub with that tag: the workflow adds the phar to it.
 
 ### The website
 
