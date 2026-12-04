@@ -39,7 +39,7 @@ final class SpiralModel extends OrbitModel{
 
 	public function getEndHeight() : float{ return $this->endHeight; }
 
-	public function getDuration() : ?float{
+	public function getDuration() : float{
 		return $this->duration ?? self::DEFAULT_DURATION;
 	}
 
