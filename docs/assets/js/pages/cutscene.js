@@ -6,7 +6,7 @@
  * normalizes them exactly like the plugin's loader (and reports the same errors).
  */
 import { CameraPath, Colors, Ease, Json, CameraMath, isValidName, phpRound, vec } from '../cinematic.js';
-import { Cutscene, EVENT_TYPES, EVENT_TRACKS, HUD_ELEMENTS, MODELS, PLACEHOLDERS, findModel, defaultEventData } from '../catalog.js';
+import { Cutscene, EVENT_TYPES, EVENT_TRACKS, HUD_ELEMENTS, MODELS, PLACEHOLDERS, findModel, defaultEventData, eventResizer, setEventLength } from '../catalog.js';
 import { cutsceneToPhp, cleanParams } from '../codegen.js';
 import { cutsceneCamera, previewViewerFeet } from '../cutscenesim.js';
 import { buildForm, createField } from '../fields.js';
@@ -275,19 +275,28 @@ function renderGantt() {
 function eventBlock(event, left, width, lane) {
 	const spec = EVENT_TYPES[event.type];
 	const error = eventError(event);
+	const length = eventDuration(event);
+	const resizer = eventResizer(event, resolvePath);
 	let summary;
 	try { summary = spec.summary(event.data); } catch { summary = ''; }
+	// the right edge changes the length (the field it comes from depends on the type, see eventResizer())
+	const handle = resizer ? el('span', { class: 'gantt-resize', 'aria-hidden': 'true', title: `Drag to change the ${resizer.label.toLowerCase()} (Alt+← / Alt+→)` }) : null;
 	const block = el('button', {
-		class: `gantt-event${event.id === selectedId ? ' selected' : ''}${error ? ' invalid' : ''}`, type: 'button',
+		class: `gantt-event${event.id === selectedId ? ' selected' : ''}${error ? ' invalid' : ''}${resizer ? ' resizable' : ''}`, type: 'button',
 		style: { left: `${left}px`, width: `${width}px`, top: `${3 + lane * LANE_HEIGHT}px`, '--ev': TRACK_COLORS[spec.track] },
-		title: `${spec.label} at ${fmt(event.time)} s${summary ? `: ${summary}` : ''}${error ? `\n⚠ ${error}` : ''}`,
-		'aria-label': `${spec.label} at ${fmt(event.time)} seconds${summary ? `, ${summary}` : ''}${error ? ', has an error' : ''}`,
+		title: `${spec.label} at ${fmt(event.time)} s${length > 0 ? `, ${fmt(length)} s long` : ''}${summary ? `: ${summary}` : ''}${error ? `\n⚠ ${error}` : ''}`,
+		'aria-label': `${spec.label} at ${fmt(event.time)} seconds${length > 0 ? `, lasts ${fmt(length)} seconds` : ''}${summary ? `, ${summary}` : ''}${error ? ', has an error' : ''}`,
+		'aria-keyshortcuts': resizer ? 'Alt+ArrowLeft Alt+ArrowRight' : null,
 		'aria-pressed': event.id === selectedId ? 'true' : 'false',
 		'data-id': String(event.id),
-	}, el('span', { class: 'icon', 'aria-hidden': 'true' }, spec.icon), el('span', { class: 'txt' }, summary || spec.label));
+	}, el('span', { class: 'icon', 'aria-hidden': 'true' }, spec.icon), el('span', { class: 'txt' }, summary || spec.label), handle);
 	block.addEventListener('pointerdown', (e) => startDrag(e, event, block));
+	handle?.addEventListener('pointerdown', (e) => startResize(e, event, block));
 	block.addEventListener('keydown', (e) => {
-		if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+		if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.altKey && !e.ctrlKey && !e.metaKey) {
+			e.preventDefault();
+			resizeByKey(event, e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey);
+		} else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
 			e.preventDefault();
 			const delta = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 0.5 : 0.05);
 			event.time = round3(Math.max(0, event.time + delta));
@@ -342,6 +351,122 @@ function onDragEnd() {
 	}
 }
 
+// resizing: dragging the right edge of an event (or Alt+← / Alt+→) changes the field its length comes from
+let resize = null;
+const resizeTip = el('div', { class: 'gantt-resize-tip', 'aria-hidden': 'true', hidden: true });
+ganttContent.append(resizeTip);
+let resizeTipTimer = 0;
+const contentX = (e) => e.clientX - ganttContent.getBoundingClientRect().left;
+
+function startResize(e, event, block) {
+	if (e.button !== 0) return;
+	e.stopPropagation(); // not a move
+	const resizer = eventResizer(event, resolvePath);
+	if (!resizer) return;
+	// one undo step per drag: earlier edits get their own step now, and no pending commit splits the drag
+	commitSoon.cancel();
+	commit();
+	selectEvent(event.id, { keepGantt: true });
+	$$('.gantt-event.selected').forEach((b) => { b.classList.remove('selected'); b.setAttribute('aria-pressed', 'false'); });
+	block.classList.add('selected');
+	block.setAttribute('aria-pressed', 'true');
+	resize = { event, block, resizer, startX: contentX(e), lastX: e.clientX, startLength: eventDuration(event), moved: false };
+	block.setPointerCapture(e.pointerId);
+	block.addEventListener('pointermove', onResizeMove);
+	block.addEventListener('pointerup', onResizeEnd, { once: true });
+	block.addEventListener('pointercancel', onResizeEnd, { once: true });
+}
+function onResizeMove(e) {
+	if (!resize) return;
+	const { event, block, resizer } = resize;
+	if (!resize.moved && Math.abs(contentX(e) - resize.startX) < 3) return;
+	resize.moved = true;
+	block.classList.add('resizing');
+	// pushing against a side of the timeline scrolls it (only towards where the pointer goes)
+	const view = ganttScroll.getBoundingClientRect();
+	const direction = Math.sign(e.clientX - resize.lastX);
+	resize.lastX = e.clientX;
+	const push = direction > 0 ? Math.max(0, e.clientX - (view.right - 24)) : direction < 0 ? Math.min(0, e.clientX - (view.left + 24)) : 0;
+	if (push) ganttScroll.scrollLeft += Math.max(-12, Math.min(12, push / 2));
+	// the end snaps like a moved event (Shift: 0.5 s steps, Alt: free)
+	const end = round3(snapTime(event.time + resize.startLength + (contentX(e) - resize.startX) / pps, { free: e.altKey, coarse: e.shiftKey }));
+	const length = setEventLength(event, end - event.time, resolvePath);
+	const width = Math.max(length * pps, 26);
+	block.style.width = `${width}px`;
+	if (timeToX(event.time) + width + 40 > ganttContent.offsetWidth) ganttContent.style.width = `${timeToX(event.time) + width + 120}px`;
+	try { block.querySelector('.txt').textContent = EVENT_TYPES[event.type].summary(event.data) || EVENT_TYPES[event.type].label; } catch { /* invalid data */ }
+	const input = $(`#inspector [id^="f-${resizer.key}-"]`);
+	if (input) input.value = String((resizer.inParams ? event.data.params : event.data)[resizer.key]);
+	updateEventMeta();
+	positionEnd(duration());
+	renderStats();
+	renderScreen();
+	showResizeTip(block, event, resizer);
+}
+function onResizeEnd() {
+	if (!resize) return;
+	const { block, moved, event } = resize;
+	block.removeEventListener('pointermove', onResizeMove);
+	block.classList.remove('resizing');
+	resize = null;
+	resizeTip.hidden = true;
+	if (moved) {
+		changed({ inspector: true });
+		commitSoon.cancel();
+		commit();
+		$(`.gantt-event[data-id="${event.id}"]`)?.focus();
+	}
+}
+
+/** Alt+← / Alt+→: the selected event 0.05 s shorter / longer (Shift: 0.5 s). */
+function resizeByKey(event, direction, coarse) {
+	const resizer = eventResizer(event, resolvePath);
+	if (!resizer) {
+		toast(`The length of this ${EVENT_TYPES[event.type].label.toLowerCase()} cannot be changed: ${fixedLengthReason(event)}.`, 'info', 4000);
+		return;
+	}
+	const before = eventDuration(event);
+	const length = setEventLength(event, round3(before + direction * (coarse ? 0.5 : 0.05)), resolvePath);
+	selectedId = event.id;
+	if (Math.abs(length - before) > 1e-9) changed({ inspector: true });
+	const block = $(`.gantt-event[data-id="${event.id}"]`);
+	if (!block) return;
+	block.focus();
+	showResizeTip(block, event, resizer);
+	clearTimeout(resizeTipTimer);
+	resizeTipTimer = setTimeout(() => { if (!resize) resizeTip.hidden = true; }, 1500);
+}
+
+function fixedLengthReason(event) {
+	const d = event.data;
+	if (event.type === 'camera') return 'a cut has no transition (choose a transition ease first)';
+	if (event.type === 'path') return d.path !== null && typeof d.path === 'object' ? 'the embedded path is invalid or has no length' : 'the path is not in this browser\'s library, so its length is unknown here';
+	if (event.type === 'model') {
+		const model = findModel(d.model);
+		if (!model) return 'the model type is unknown';
+		if (d.params?.duration != null) return 'path playback ignores its "duration" parameter';
+		return eventPath({ data: { path: d.params?.path ?? d.params?.name } }) ? 'the path loops (it runs until stopped)' : 'the path is not in this browser\'s library, so its length is unknown here';
+	}
+	return 'it is instant';
+}
+
+/** The live label next to the edge: the new length and the field value that gives it. */
+function showResizeTip(block, event, resizer) {
+	const length = eventDuration(event);
+	const value = Number((resizer.inParams ? event.data.params : event.data)[resizer.key]);
+	const shown = resizer.unit === 's' ? `${fmt(value, 3)} s` : resizer.unit === '×' ? `${fmt(value, 4)}×` : `${fmt(value, 4)} ${resizer.unit}`;
+	const limit = length <= resizer.min + 1e-6 ? ' (shortest)' : length >= resizer.max - 1e-6 ? ' (longest)' : '';
+	resizeTip.textContent = `${fmt(length, 3)} s${limit} · ${resizer.label.toLowerCase()} ${shown}`;
+	resizeTip.hidden = false;
+	const row = block.parentElement;
+	const edge = block.offsetLeft + block.offsetWidth;
+	const width = resizeTip.offsetWidth;
+	const height = resizeTip.offsetHeight;
+	resizeTip.style.left = `${Math.max(ganttScroll.scrollLeft + 4, Math.min(edge - width / 2, ganttScroll.scrollLeft + ganttScroll.clientWidth - width - 4))}px`;
+	const above = row.offsetTop + block.offsetTop - height - 4;
+	resizeTip.style.top = `${above >= ganttScroll.scrollTop ? above : row.offsetTop + block.offsetTop + block.offsetHeight + 4}px`;
+}
+
 function positionPlayhead() {
 	$('#gantt-playhead').style.left = `${timeToX(time)}px`;
 }
@@ -384,7 +509,8 @@ $('#zoom').addEventListener('input', (e) => {
 	renderGantt();
 	ganttScroll.scrollLeft = Math.max(0, timeToX(center) - ganttScroll.clientWidth / 2);
 });
-new ResizeObserver(() => renderGantt()).observe(ganttScroll);
+// not while resizing: the dragged block must stay (the timeline is rebuilt when the drag ends)
+new ResizeObserver(() => { if (!resize) renderGantt(); }).observe(ganttScroll);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Selection + inspector
@@ -432,7 +558,7 @@ function renderInspector() {
 		$('#inspector-heading').textContent = 'Event';
 		$('#inspector-sub').textContent = '';
 		box.append(el('p', { class: 'muted' }, 'Select an event on the timeline, or add one with the buttons on the left (it is placed at the playhead).'),
-			el('p', { class: 'muted small' }, 'Drag events to move them in time (Shift = 0.5 s steps, Alt = no snapping). Double-click an empty spot of a track to add an event there.'));
+			el('p', { class: 'muted small' }, 'Drag events to move them in time (Shift = 0.5 s steps, Alt = no snapping), or their right edge to change their length. Double-click an empty spot of a track to add an event there.'));
 		return;
 	}
 	const spec = EVENT_TYPES[event.type];
@@ -471,6 +597,8 @@ function updateEventMeta() {
 	const runs = ['model', 'path'].includes(event.type);
 	meta.append(el('div', {}, d > 0 ? `Lasts ${fmt(d)} s (until ${fmt(event.time + d)} s).`
 		: runs ? 'Counts as 0 s for the cutscene length: it runs until the next camera event or the end of the cutscene.' : 'Instant (counts as 0 s for the cutscene length).'));
+	const resizer = eventResizer(event, resolvePath);
+	if (resizer) meta.append(el('div', { class: 'small' }, `Drag the right end of the event on the timeline (or press Alt+← / Alt+→) to change its ${resizer.label.toLowerCase()}.`));
 	const error = eventError(event);
 	if (error) meta.append(el('div', { class: 'callout error event-error', role: 'alert' }, `⚠ ${error}`));
 	if (event.type === 'text' || ['title', 'message', 'actionbar', 'tip', 'popup'].includes(event.type)) {
@@ -1289,11 +1417,13 @@ function showHelp() {
 	const rows = [
 		['Space', 'Play / pause'], ['Home', 'Back to the start'], ['← / →', 'Move the selected event by 0.05 s (Shift: 0.5 s)'],
 		['Delete', 'Delete the selected event'], ['Ctrl+D', 'Duplicate the selected event'], ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],
-		['Drag', 'Move an event (Shift: 0.5 s steps, Alt: no snapping)'], ['Double-click a track', 'Add an event there'], ['?', 'This help'],
+		['Drag', 'Move an event (Shift: 0.5 s steps, Alt: no snapping)'], ['Drag the right edge', 'Change the length of an event (Shift: 0.5 s steps, Alt: no snapping)'],
+		['Alt+← / Alt+→', 'Make the selected event 0.05 s shorter / longer (Shift: 0.5 s)'], ['Double-click a track', 'Add an event there'], ['?', 'This help'],
 	];
 	modal('Cutscene Builder help', el('div', { class: 'stack' },
 		el('p', {}, 'Events start at their time and run side by side. The cutscene ends after its last event (or at the length set in the settings); then the camera, HUD and player are restored.'),
 		el('p', {}, 'The screen above the timeline simulates what the viewer sees at the playhead: the camera in a flat preview world (choose where the player stands under "Preview world"), fades, titles, chat, shakes, FOV and HUD. Paths are only known when they are in this browser\'s library (save them in the Path Editor).'),
+		el('p', {}, 'An event\'s length comes from its fields, so dragging its right edge changes the field it comes from: the stay of fades and titles, the transition of camera shots (with an ease) and FOV changes, the duration of shakes and models (or the revolutions of an orbit that stops after some turns), and the speed of paths (when the path is in your library). Instant events (sounds, commands, chat, HUD...) have no edge to drag.'),
 		el('table', { class: 'table' }, el('tbody', {}, rows.map(([k, v]) => el('tr', {}, el('td', {}, el('kbd', {}, k)), el('td', {}, v)))))));
 }
 
@@ -1305,6 +1435,12 @@ window.addEventListener('keydown', (e) => {
 	if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); redo(); return; }
 	if (typing || document.querySelector('dialog[open]')) return;
 	if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); if (selectedId !== null) duplicateEvent(selectedId); return; }
+	// Alt+← / Alt+→ when the selected event's block does not have the focus (the block handles its own keys)
+	if (e.altKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selected() && !target.classList?.contains('gantt-event')) {
+		e.preventDefault();
+		resizeByKey(selected(), e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey);
+		return;
+	}
 	if (mod || e.altKey) return;
 	if (e.key === ' ' && !(target instanceof HTMLButtonElement)) { e.preventDefault(); setPlaying(!playing); }
 	else if (e.key === 'Home') { setTime(0); ganttScroll.scrollLeft = 0; }

@@ -330,6 +330,18 @@ details.disclosure.inline > .disclosure-body { padding-top: 0.25rem; }
 .gantt-event.dragging { cursor: grabbing; opacity: 0.85; }
 .gantt-event .icon { flex: none; }
 .gantt-event .txt { overflow: hidden; text-overflow: ellipsis; }
+/* resize handle on the right edge: changes the event's length */
+.gantt-event.resizable { padding-right: 12px; }
+.gantt-event .gantt-resize { position: absolute; top: 0; right: 0; bottom: 0; width: 9px; display: grid; place-items: center; cursor: ew-resize; touch-action: none; border-left: 1px solid color-mix(in srgb, var(--ev) 45%, transparent); }
+.gantt-event .gantt-resize::before { content: ""; width: 3px; height: 11px; border-inline: 1px solid currentColor; opacity: 0.45; }
+.gantt-event:hover .gantt-resize, .gantt-event.selected .gantt-resize, .gantt-event.resizing .gantt-resize { background: color-mix(in srgb, var(--ev) 55%, transparent); }
+.gantt-event:hover .gantt-resize::before, .gantt-event.selected .gantt-resize::before, .gantt-event.resizing .gantt-resize::before { opacity: 0.9; }
+.gantt-event.resizing { cursor: ew-resize; }
+@media (pointer: coarse) {
+	.gantt-event.resizable { padding-right: 17px; }
+	.gantt-event .gantt-resize { width: 14px; }
+}
+.gantt-resize-tip { position: absolute; z-index: 6; padding: 2px 7px; border-radius: 4px; background: var(--text); color: var(--bg); font: 600 0.72rem/1.5 var(--mono); white-space: nowrap; pointer-events: none; box-shadow: var(--shadow-sm); }
 .gantt-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); z-index: 4; pointer-events: none; transform: translateX(-1px); }
 .gantt-end { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed var(--warning); z-index: 1; pointer-events: none; }
 .gantt-end-shade { position: absolute; top: 0; bottom: 0; right: 0; background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--warning) 10%, transparent) 6px 12px); pointer-events: none; }

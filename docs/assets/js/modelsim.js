@@ -6,10 +6,13 @@
  * Shared by the Model Builder (preview) and the Cutscene Builder (camera view). No DOM and no three.js: the caller
  * describes the world with `world = { entityState(ref, t), getPath(name) }` where entityState() returns
  * {feet, eyes, yaw, pitch} of a simulated entity ("@self" = the viewer) at model time t, and getPath() returns the
- * saved path data of a name (or null).
+ * saved path data of a name (or null). `world.presets` (optional) lists custom preset definitions (config.yml keys).
+ *
+ * Client-side models are placed like the game client does: presetCamera() for the player presets of "attach",
+ * PathPlaybackPreview (cinematic.js) for "path" in its playback mode.
  */
-import { CameraMath, CameraPath, Ease, Json, PlaybackMode, lerpRotation, vec, vecAdd, vecSub, vecScale } from './cinematic.js';
-import { findModel } from './catalog.js';
+import { CameraMath, CameraPath, Ease, Json, PathPlaybackPreview, PlaybackMode, lerpRotation, vec, vecAdd, vecSub, vecScale } from './cinematic.js';
+import { EXTRA_PRESETS, VANILLA_PRESETS, findModel } from './catalog.js';
 
 export const TICK = 0.05; // BaseModel::TICK_SECONDS
 export const EYE_HEIGHT = 1.62; // Player eye height
@@ -36,6 +39,137 @@ function shotLookingAt(position, target) {
 function smooth(current, desired, smoothing, dt) {
 	if (current === null || smoothing <= 0) return desired;
 	return CameraMath.lerpVector(current, desired, CameraMath.smoothingFactor(smoothing, dt));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Player presets: where the game client puts the camera for third_person, third_person_front, follow_orbit,
+// fixed_boom and the presets inheriting from them. The server sends only the preset (and offsets): the client
+// positions the camera every frame. Sources (Microsoft Learn, Minecraft Creator documentation):
+//  - "Third Person Camera Preset Overview" (learn.microsoft.com/minecraft/creator/documents/camerasystem/camerapresetthirdperson):
+//    follow_orbit and fixed_boom radius defaults to 10 (0.1-100); follow_orbit turns with the player's look input
+//    and faces the player; fixed_boom does not turn, its rotation sets the angles it follows the player at;
+//    view_offset moves the player away from the screen center; entity_offset moves the pivot, (0, 0, 0) being the
+//    center of the player.
+//  - "The Camera System" (.../camerasystem/cameracommandintroduction): first_person, third_person and
+//    third_person_front are the F5 views; eased transitions to them are not allowed (the client cuts).
+//  - "CameraFixedBoomOptions Interface" (.../scriptapi/minecraft/server/camerafixedboomoptions): fixed_boom also
+//    takes entityOffset and viewOffset ("offsets the camera from center by <x, y>").
+//  - "`/camera` Command" and "Control Schemes": target_entity keeps the camera where it is and turns it towards the
+//    entity's center; attach_to_entity makes the presets follow that entity instead of the player.
+
+/** Distance of the F5 views from the eyes. Not documented for Bedrock: 4 blocks, Java Edition's third-person distance. */
+export const THIRD_PERSON_DISTANCE = 4.0;
+/** follow_orbit / fixed_boom radius when the preset sets none ("Third Person Camera Preset Overview": default 10). */
+export const ORBIT_RADIUS = 10.0;
+/**
+ * fixed_boom angles when neither the preset nor the shot sets a rotation. The documentation says only that the
+ * resource pack decides: looking south (yaw 0), 45 degrees down is assumed.
+ */
+export const BOOM_ROTATION = { yaw: 0.0, pitch: 45.0 };
+/** Height of a player's hit box: the entity center (pivot of follow_orbit / fixed_boom) is half of it above the feet. */
+export const PLAYER_HEIGHT = 1.8;
+
+const VANILLA_PRESET_NAMES = VANILLA_PRESETS.map((p) => p.name);
+const PRESET_VALUE_KEYS = ['position', 'rotation', 'radius', 'view_offset', 'entity_offset'];
+
+/**
+ * A preset with its inheritance resolved (unset values come from the preset it inherits from, like the client's
+ * camera presets): {name, base, known, position, rotation, radius, view_offset, entity_offset} where base is the
+ * vanilla preset at the root. `custom` = more definitions with config.yml keys (Preset::fromArray()), e.g. the
+ * Presets page builder; they win over the bundled ones of the same name.
+ */
+export function resolvePreset(name, custom = []) {
+	const definitions = new Map();
+	for (const p of VANILLA_PRESETS) definitions.set(p.name, { name: p.name });
+	for (const p of EXTRA_PRESETS) definitions.set(p.name, { name: p.name, inherit: p.inherit, ...p.fields });
+	for (const p of custom ?? []) if (p && typeof p.name === 'string' && p.name !== '' && !VANILLA_PRESET_NAMES.includes(p.name)) definitions.set(p.name, p);
+	const resolved = { name, base: 'minecraft:free', known: definitions.has(name) };
+	const seen = new Set();
+	let current = definitions.get(name) ?? null;
+	while (current !== null && !seen.has(current.name)) {
+		seen.add(current.name);
+		for (const key of PRESET_VALUE_KEYS) if (resolved[key] == null && current[key] != null && current[key] !== '') resolved[key] = current[key];
+		if (VANILLA_PRESET_NAMES.includes(current.name)) {
+			resolved.base = current.name;
+			break;
+		}
+		current = typeof current.inherit === 'string' ? definitions.get(current.inherit) ?? null : null;
+	}
+	return resolved;
+}
+
+const optionalVector3 = (value) => { try { return value == null ? null : Json.toVector3(value); } catch { return null; } };
+const optionalVector2 = (value) => { try { return value == null ? null : Json.toVector2(value); } catch { return null; } };
+const optionalRotation = (value) => {
+	if (value == null || typeof value !== 'object') return null;
+	const yaw = Number(value.yaw ?? value[0]);
+	const pitch = Number(value.pitch ?? value[1]);
+	return Number.isFinite(yaw) && Number.isFinite(pitch) ? { yaw, pitch } : null;
+};
+
+/**
+ * Camera pose the client shows for a preset. `preset`: resolvePreset() result. `subject`: {feet, eyes, yaw, pitch,
+ * height?} of the entity the camera follows (the player, or the entity it is attached to). Options (a camera
+ * instruction's values, they win over the preset's): `look` = the player's look input {yaw, pitch} (default: the
+ * subject's), `rotation`, `position`, `entityOffset`, `viewOffset`, `facing` (a point the free camera looks at) and
+ * `lockOn` (a point target_entity keeps the camera turned to).
+ * Returns {position, rotation, fov (null: presets do not change it), firstPerson, notes} where notes lists what the
+ * documentation leaves open for this pose.
+ */
+export function presetCamera(preset, subject, { look = null, rotation = null, position = null, entityOffset = null, viewOffset = null, facing = null, lockOn = null } = {}) {
+	const view = look ?? { yaw: subject.yaw, pitch: subject.pitch };
+	const notes = [];
+	const finish = (pose) => {
+		if (lockOn) pose.rotation = CameraMath.lookAt(pose.position, lockOn);
+		return { fov: null, firstPerson: false, ...pose, notes };
+	};
+	switch (preset.base) {
+		case 'minecraft:first_person':
+			return finish({ position: subject.eyes, rotation: { yaw: view.yaw, pitch: view.pitch }, firstPerson: true });
+		case 'minecraft:third_person':
+		case 'minecraft:third_person_front': {
+			// the F5 views: behind the eyes looking where the player looks, or in front looking back at them
+			const front = preset.base === 'minecraft:third_person_front';
+			const look3 = CameraMath.direction(view.yaw, view.pitch);
+			notes.push(`third-person distance not documented: ${THIRD_PERSON_DISTANCE} blocks assumed`);
+			return finish({
+				position: vecAdd(subject.eyes, vecScale(look3, front ? THIRD_PERSON_DISTANCE : -THIRD_PERSON_DISTANCE)),
+				rotation: front ? { yaw: CameraMath.wrapDegrees(view.yaw + 180), pitch: -view.pitch } : { yaw: view.yaw, pitch: view.pitch },
+			});
+		}
+		case 'minecraft:follow_orbit':
+		case 'minecraft:fixed_boom': {
+			const boom = preset.base === 'minecraft:fixed_boom';
+			const radius = Math.min(100, Math.max(0.1, Number(preset.radius ?? ORBIT_RADIUS) || ORBIT_RADIUS));
+			const height = subject.height ?? PLAYER_HEIGHT;
+			const pivot = vecAdd(vec(subject.feet.x, subject.feet.y + height / 2, subject.feet.z), optionalVector3(entityOffset) ?? optionalVector3(preset.entity_offset) ?? vec(0, 0, 0));
+			// follow_orbit: the look input turns it (a rotation sent is where it starts); fixed_boom: fixed angles
+			let angles = optionalRotation(rotation) ?? optionalRotation(preset.rotation);
+			if (boom && angles === null) {
+				angles = BOOM_ROTATION;
+				notes.push('default fixed_boom angle not documented: 45° down, facing south assumed');
+			}
+			angles ??= view;
+			angles = { yaw: angles.yaw, pitch: CameraMath.clampPitch(angles.pitch) };
+			let camera = vecSub(pivot, vecScale(CameraMath.direction(angles.yaw, angles.pitch), radius));
+			const offset = optionalVector2(viewOffset) ?? optionalVector2(preset.view_offset);
+			if (offset !== null && (offset.x !== 0 || offset.y !== 0)) {
+				// moves the camera across the screen (right = +x, up = +y), parallel to the view, in blocks
+				const right = CameraMath.horizontalDirection(angles.yaw + 90);
+				const up = CameraMath.direction(angles.yaw, angles.pitch - 90);
+				camera = vecAdd(camera, vecAdd(vecScale(right, offset.x), vecScale(up, offset.y)));
+				notes.push('view offset units not documented: blocks assumed');
+			}
+			return finish({ position: camera, rotation: angles });
+		}
+		default: {
+			// minecraft:free (and unknown presets): the instruction's position and rotation, else where the camera is
+			const at = optionalVector3(position) ?? optionalVector3(preset.position) ?? subject.eyes;
+			const target = optionalVector3(facing);
+			if (!preset.known) notes.push(`unknown preset "${preset.name}": shown as a free camera`);
+			return finish({ position: at, rotation: target ? CameraMath.lookAt(at, target) : optionalRotation(rotation) ?? optionalRotation(preset.rotation) ?? { yaw: view.yaw, pitch: view.pitch } });
+		}
+	}
 }
 
 /**
@@ -258,24 +392,27 @@ export function buildModel(type, p, world) {
 			break;
 		}
 		case 'attach': {
-			// client-side attachment: approximated here (the real camera is positioned by the client's preset)
+			// EntityAttachModel: sets the preset (with entity_offset), attaches the camera to the entity and, with
+			// lock_on, targets it. The client then places the camera like presetCamera() does, around the entity
+			// instead of the player; the player's own look input still turns the third-person and orbit views.
 			const ref = p.entity ?? '@self';
-			const preset = String(p.attach_preset != null ? Json.string(p.attach_preset, 'attach_preset') : 'minecraft:third_person');
+			const presetName = String(p.attach_preset != null ? Json.string(p.attach_preset, 'attach_preset') : 'minecraft:third_person');
 			const lockOn = p.lock_on != null && Json.bool(p.lock_on, 'lock_on');
-			const offset = p.entity_offset != null ? toVec(p.entity_offset, 'entity_offset') : vec(0, 0, 0);
+			const entityOffset = p.entity_offset != null ? toVec(p.entity_offset, 'entity_offset') : null;
+			const preset = resolvePreset(presetName, world.presets);
 			model = {
 				entities: [ref],
 				clientSide: true,
+				preset,
 				start() {},
 				compute: () => null,
 				pose(now) {
 					const s = world.entityState(ref, now);
-					const pivot = vecAdd(s.eyes, offset);
-					const look = CameraMath.direction(s.yaw, s.pitch);
-					const front = /front/.test(preset);
-					const position = vecAdd(pivot, vecScale(look, front ? 4 : -4));
-					if (front || lockOn) return shotLookingAt(position, pivot);
-					return { position, rotation: { yaw: s.yaw, pitch: s.pitch } };
+					const viewer = world.entityState('@self', now);
+					const height = s.height ?? PLAYER_HEIGHT;
+					// target_entity: turned to the entity's center
+					const center = vec(s.feet.x, s.feet.y + height / 2, s.feet.z);
+					return presetCamera(preset, { ...s, height }, { look: { yaw: viewer.yaw, pitch: viewer.pitch }, entityOffset, lockOn: lockOn ? center : null });
 				},
 			};
 			break;
@@ -288,24 +425,24 @@ export function buildModel(type, p, world) {
 				error.missingPath = true;
 				throw error;
 			}
-			if (p.mode != null) PlaybackMode.fromString(Json.string(p.mode, 'mode'));
+			const mode = PlaybackMode.fromString(p.mode != null ? Json.string(p.mode, 'mode') : 'smooth');
 			const path = CameraPath.fromArray(data, name);
 			if (path.keyframes.length === 0) throw new Error(`Path "${name}" has no keyframes`);
 			const speed = Math.max(0.01, num(p, 'speed', 1.0));
 			const loop = p.loop != null ? Json.bool(p.loop, 'loop') : path.loop;
-			const length = path.getDuration();
+			// PathPlayback in its mode: what the client shows, also after the end (the last pose, or the rest of a spline)
+			const playback = new PathPlaybackPreview(path, mode, { speed, loop });
 			model = {
-				duration: loop ? null : length / speed,
+				duration: playback.finishedAt === null ? null : path.getDuration() / playback.speed,
+				finishesAt: playback.finishedAt,
 				clientSide: true,
+				continuesAfterFinish: true,
 				path,
+				playback,
+				mode,
 				start() {},
 				compute: () => null,
-				pose(now) {
-					let t = now * speed;
-					if (loop && length > 0) t %= length;
-					const sample = path.sample(Math.min(t, length));
-					return { position: sample.position, rotation: sample.rotation, fov: sample.fov };
-				},
+				pose: (now) => playback.poseAt(now),
 			};
 			break;
 		}
@@ -355,12 +492,13 @@ export function simulateModel(model, world, { start = null, limit = OPEN_LENGTH 
 	let ticksSinceUpdate = 0;
 	let timeSinceUpdate = 0.0;
 	let finishedAt = null;
-	const end = model.duration !== null ? model.duration + 2 * TICK : limit;
+	const end = model.duration !== null ? Math.max(model.duration, model.finishesAt ?? 0) + 2 * TICK : limit;
 	for (let tick = 1; tick * TICK <= end + 1e-9; tick++) {
 		const now = tick * TICK;
 		elapsed += TICK;
 		timeSinceUpdate += TICK;
-		const finished = model.duration !== null && elapsed >= model.duration;
+		// paths: the tick PathPlayback::tick() returns false on (its time is accumulated at the playback speed)
+		const finished = model.duration !== null && (model.finishesAt != null ? now >= model.finishesAt - 1e-9 : elapsed >= model.duration);
 		if (++ticksSinceUpdate >= model.interval || finished) {
 			const step = model.interval * TICK;
 			let target = elapsed + step;
@@ -399,7 +537,7 @@ export function modelPoseAt(sim, model, t, world) {
 	const viewer = world.entityState('@self', t);
 	const firstPerson = { position: viewer.eyes, rotation: { yaw: viewer.yaw, pitch: viewer.pitch }, firstPerson: true };
 	if (sim.finishedAt !== null && t >= sim.finishedAt && model.clearOnFinish) return firstPerson;
-	if (model.clientSide) return model.pose(sim.finishedAt !== null ? Math.min(t, sim.finishedAt) : t);
+	if (model.clientSide) return model.pose(sim.finishedAt !== null && !model.continuesAfterFinish ? Math.min(t, sim.finishedAt) : t);
 	let index = -1;
 	for (let i = 0; i < sim.sends.length && sim.sends[i].time <= t + 1e-9; i++) index = i;
 	if (index < 0) return sim.initial ?? firstPerson;

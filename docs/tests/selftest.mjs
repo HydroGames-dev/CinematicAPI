@@ -12,10 +12,10 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
-	Ease, EASES, CameraMath, CameraPath, Keyframe, PathGenerator, Interpolation, PlaybackMode, Replay, Colors, Json, phpRound, vec,
+	Ease, EASES, CameraMath, CameraPath, Keyframe, PathGenerator, PathPlaybackPreview, Interpolation, PlaybackMode, Replay, Colors, Json, phpRound, vec, vecDistance,
 } from '../assets/js/cinematic.js';
-import { Cutscene, MODELS, HUD_ELEMENTS, findModel } from '../assets/js/catalog.js';
-import { buildModel, simulateModel, modelPoseAt, EYE_HEIGHT } from '../assets/js/modelsim.js';
+import { Cutscene, MODELS, HUD_ELEMENTS, findModel, eventResizer, setEventLength, MIN_EVENT_LENGTH } from '../assets/js/catalog.js';
+import { buildModel, simulateModel, modelPoseAt, presetCamera, resolvePreset, EYE_HEIGHT, ORBIT_RADIUS, THIRD_PERSON_DISTANCE } from '../assets/js/modelsim.js';
 import { cutsceneCamera, previewViewerFeet } from '../assets/js/cutscenesim.js';
 import { pathToPhp, cutsceneToPhp, modelToPhp, modelToCommand, phpString } from '../assets/js/codegen.js';
 import { sha256 } from '../assets/js/phar.js';
@@ -376,6 +376,224 @@ ok(HUD_ELEMENTS.join(',') === 'paper_doll,armor,tooltips,touch_controls,crosshai
 	ok(at(10).firstPerson, 'cutscene camera: player view after the end');
 	nearVec(previewViewerFeet(events), vec(0, 68, 0), 'preview: the player stands below the first point the camera looks at');
 	nearVec(previewViewerFeet([{ time: 0, type: 'teleport', data: { position: [5, 70, 5] } }, ...events]), vec(5, 70, 5), 'preview: a teleport at the start places the player');
+}
+
+// --- Player presets (modelsim.js presetCamera(): where the client puts third_person, follow_orbit, fixed_boom...) --
+{
+	const me = { feet: vec(0, 64, 0), eyes: vec(0, 64 + EYE_HEIGHT, 0), yaw: 0, pitch: 0 };
+	const cameraOf = (name, options = {}, subject = me, custom = []) => presetCamera(resolvePreset(name, custom), subject, options);
+	let pose = cameraOf('minecraft:third_person');
+	nearVec(pose.position, vec(0, 64 + EYE_HEIGHT, -THIRD_PERSON_DISTANCE), 'preset third_person: 4 blocks behind the eyes (facing south)');
+	ok(pose.rotation.yaw === 0 && pose.rotation.pitch === 0 && pose.notes.length === 1, 'preset third_person: looks where the player looks; the distance is flagged as undocumented');
+	pose = cameraOf('minecraft:third_person_front', { look: { yaw: 0, pitch: 30 } });
+	nearVec(pose.position, vec(0, 64 + EYE_HEIGHT - 4 * Math.sin(Math.PI / 6), 4 * Math.cos(Math.PI / 6)), 'preset third_person_front: 4 blocks in front of the eyes, along the look');
+	ok(norm(pose.rotation.yaw) === 180 && pose.rotation.pitch === -30, 'preset third_person_front: looks back at the eyes');
+	nearVec(cameraOf('minecraft:follow_orbit').position, vec(0, 64.9, -ORBIT_RADIUS), 'preset follow_orbit: radius 10 from the center of the player (0.9 above the feet)');
+	pose = cameraOf('minecraft:follow_orbit', { look: { yaw: 0, pitch: 30 } });
+	nearVec(pose.position, vec(0, 64.9 + 5, -10 * Math.cos(Math.PI / 6)), 'preset follow_orbit: the look input turns it around the pivot');
+	nearVec(cameraOf('minecraft:follow_orbit', { rotation: { yaw: 90, pitch: 0 } }).position, vec(10, 64.9, 0), 'preset follow_orbit: a rotation sent is where it starts');
+	pose = cameraOf('minecraft:fixed_boom', { look: { yaw: 90, pitch: -20 } });
+	nearVec(pose.position, vec(0, 64.9 + 10 * Math.SQRT1_2, -10 * Math.SQRT1_2), 'preset fixed_boom: fixed 45° angle whatever the look input (default assumed)');
+	ok(pose.rotation.pitch === 45 && pose.notes.length === 1, 'preset fixed_boom: the assumed default angle is flagged');
+	nearVec(cameraOf('cinematic:boom_far', { rotation: { yaw: 180, pitch: 90 } }).position, vec(0, 84.9, 0), 'preset boom_far: radius 20, straight down with a sent rotation');
+	nearVec(cameraOf('cinematic:close_orbit').position, vec(0, 64.9, -2.5), 'preset close_orbit: radius 2.5');
+	nearVec(cameraOf('cinematic:over_shoulder').position, vec(-0.9, 65.2, -3), 'preset over_shoulder: radius 3, view offset 0.9 right (west when facing south) and 0.3 up');
+	nearVec(cameraOf('cinematic:over_shoulder_left').position, vec(0.9, 65.2, -3), 'preset over_shoulder_left: shifted to the left');
+	nearVec(cameraOf('cinematic:chase').position, vec(0, 65.9, -6), 'preset chase: radius 6, entity offset 1 up');
+	nearVec(cameraOf('cinematic:chase', { entityOffset: [0, 0, 0], viewOffset: [0, 0] }).position, vec(0, 64.9, -6), 'preset: the instruction\'s offsets win over the preset\'s');
+	nearVec(cameraOf('minecraft:follow_orbit', { look: { yaw: 0, pitch: 90 }, viewOffset: [0, 1] }).position, vec(0, 74.9, 1), 'preset view offset: "up" is the screen\'s up');
+	const custom = [{ name: 'myserver:drone', inherit: 'cinematic:over_shoulder', radius: 8 }, { name: 'myserver:far', inherit: 'myserver:drone', radius: 500 }];
+	const drone = resolvePreset('myserver:drone', custom);
+	ok(drone.base === 'minecraft:follow_orbit' && drone.radius === 8 && drone.view_offset[0] === 0.9, 'resolvePreset: custom presets inherit unset values (radius 8 + over_shoulder\'s view offset)');
+	nearVec(cameraOf('myserver:far', {}, me, custom).position, vec(-0.9, 65.2, -100), 'preset radius: at most 100');
+	ok(resolvePreset('cinematic:free_player_audio').base === 'minecraft:free' && resolvePreset('nope:nope').known === false, 'resolvePreset: free_player_audio is a free camera, unknown names are flagged');
+	nearVec(cameraOf('minecraft:free', { position: [1, 2, 3] }).position, vec(1, 2, 3), 'preset free: the instruction\'s position');
+	// EntityAttachModel: the preset around the attached entity, turned by the viewer's look input; lock_on targets the entity
+	const world = { entityState: (ref) => (ref === '@self' ? { ...me, yaw: 90 } : { feet: vec(5, 64, 0), eyes: vec(5, 64 + EYE_HEIGHT, 0), yaw: 0, pitch: 0 }), getPath: () => null, presets: custom };
+	const attached = (params) => {
+		const model = buildModel('attach', params, world);
+		return modelPoseAt(simulateModel(model, world, { limit: 1 }), model, 0.5, world);
+	};
+	nearVec(attached({ entity: 'Steve' }).position, vec(5 + THIRD_PERSON_DISTANCE, 64 + EYE_HEIGHT, 0), 'attach: third_person behind the entity\'s eyes, along the viewer\'s look (west)');
+	pose = attached({ entity: 'Steve', attach_preset: 'minecraft:follow_orbit', entity_offset: [0, 1, 0], lock_on: true });
+	nearVec(pose.position, vec(15, 65.9, 0), 'attach: follow_orbit around the entity with entity_offset');
+	ok(Math.abs(pose.rotation.yaw - 90) < 1e-9 && Math.abs(pose.rotation.pitch - Math.atan2(1, 10) * 180 / Math.PI) < 1e-9, 'attach lock_on: turned to the entity\'s center');
+	nearVec(attached({ entity: 'Steve', attach_preset: 'myserver:drone' }).position, vec(13, 65.2, -0.9), 'attach: custom presets');
+	// CameraAction: eased transitions to the F5 views are cuts, to orbit presets they ease
+	const c = new Cutscene('presets');
+	c.add(1, 'camera', { preset: 'minecraft:free', position: [10, 70, 0], lookAt: [0, 70, 0] });
+	c.add(2, 'camera', { preset: 'minecraft:third_person', ease: 'linear', easeTime: 2 });
+	c.add(5, 'camera', { preset: 'minecraft:follow_orbit', ease: 'linear', easeTime: 2 });
+	const cam = cutsceneCamera(c.getEvents(), { viewer: { feet: vec(0, 64, 0), yaw: 0, pitch: 0 }, duration: 10 });
+	nearVec(cam.poseAt(2.05).position, vec(0, 64 + EYE_HEIGHT, -4), 'cutscene camera: an eased shot to third_person cuts');
+	ok(/not documented/.test(cam.poseAt(2.05).note), 'cutscene camera: the undocumented third-person distance is noted');
+	nearVec(cam.poseAt(6).position, vec(0, (64 + EYE_HEIGHT + 64.9) / 2, -7), 'cutscene camera: an eased shot to follow_orbit eases');
+}
+
+// --- Path playback modes (cinematic.js PathPlaybackPreview: PathPlayback.php and the client) -------------------------
+{
+	const a = vec(0, 70, 0), b = vec(10, 70, 0), c = vec(10, 70, 10);
+	const distanceToSegment = (p, s, e) => {
+		const d = vec(e.x - s.x, e.y - s.y, e.z - s.z);
+		const length = d.x * d.x + d.y * d.y + d.z * d.z;
+		const u = length === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - s.x) * d.x + (p.y - s.y) * d.y + (p.z - s.z) * d.z) / length));
+		return Math.hypot(p.x - s.x - d.x * u, p.y - s.y - d.y * u, p.z - s.z - d.z * u);
+	};
+	const onLines = (points, keyframes) => points.every((p) => keyframes.slice(1).some((k, i) => distanceToSegment(p, keyframes[i], k) < 1e-9));
+	// keyframe mode, holds of a tick or more: every keyframe is reached, in straight lines
+	const held = CameraPath.create('held').setInterpolation('linear').point(a, 0, 0, 0, 'linear', 0.25).point(b, 90, 0, 2, 'in_out_sine', 0.5).point(c, 180, 0, 2);
+	const keyframe = new PathPlaybackPreview(held, 'keyframe');
+	const times = held.getKeyframeTimes();
+	nearVec(keyframe.poseAt(times[1] + 0.25).position, b, 'keyframe mode: reaches the keyframe and holds');
+	near(keyframe.poseAt(times[1] + 0.25).rotation.yaw, 90, 'keyframe mode: with the keyframe\'s rotation');
+	const samples = [];
+	for (let t = 0; t <= 5; t += 0.05) samples.push(keyframe.poseAt(t).position);
+	ok(onLines(samples, [a, b, c]), 'keyframe mode: the camera moves in straight lines between keyframes');
+	ok(onLines(keyframe.curvePoints(8), [a, b, c]), 'keyframe mode: the drawn curve is straight lines');
+	nearVec(keyframe.poseAt(0.25 + 1).position, CameraMath.lerpVector(a, b, Ease.apply('in_out_sine', 0.5)), 'keyframe mode: the arriving keyframe\'s ease, from the departure tick');
+	nearVec(keyframe.poseAt(10).position, c, 'keyframe mode: ends on the last keyframe');
+	// without holds the departures come a tick late (PathPlayback sends the first one on tick 1)
+	const straight = CameraPath.create('straight').setInterpolation('linear').point(a, 0, 0, 0).point(b, 90, 0, 2).point(c, 180, 0, 2);
+	const lagging = new PathPlaybackPreview(straight, 'keyframe');
+	nearVec(lagging.poseAt(0.05).position, a, 'keyframe mode: the first ease starts on tick 1');
+	nearVec(lagging.poseAt(1.05).position, vec(5, 70, 0), 'keyframe mode: halfway one second after the departure');
+	ok(vecDistance(lagging.poseAt(2).position, b) <= 0.25 + 1e-9, 'keyframe mode without holds: misses the keyframe by at most one tick of travel');
+	near(lagging.finishedAt, 4.05, 'keyframe mode: stops on the tick the playback time reaches the duration');
+	near(new PathPlaybackPreview(straight, 'keyframe', { speed: 2 }).poseAt(0.55).position.x, 5, 'keyframe mode: speed 2 halves the eases');
+	const spin = CameraPath.create('spin').setInterpolation('linear').point(a, 170, 0, 0).point(b, -170, 0, 2);
+	near(new PathPlaybackPreview(spin, 'keyframe').poseAt(1.05).rotation.yaw, 180, 'keyframe mode: the yaw is sent continuous (never the long way)');
+	const cuts = new PathPlaybackPreview(CameraPath.create('cuts').setInterpolation('step').point(a, 0, 0, 0).point(b, 0, 0, 1).point(c, 0, 0, 1), 'keyframe');
+	ok(vecDistance(cuts.poseAt(0.95).position, a) < 1e-9 && vecDistance(cuts.poseAt(1).position, b) < 1e-9 && vecDistance(cuts.poseAt(2).position, c) < 1e-9, 'keyframe mode, step path: cuts on the tick each keyframe is reached');
+	const zoom = CameraPath.create('zoom').setInterpolation('linear').point(a, 0, 0, 0).point(b, 0, 0, 2);
+	zoom.keyframes[1].fov = 30;
+	const zooming = new PathPlaybackPreview(zoom, 'keyframe');
+	ok(zooming.poseAt(0).fov === null && Math.abs(zooming.poseAt(1.05).fov - 50) < 1e-9, 'keyframe mode: the FOV eases with the keyframe (from the player\'s 70)');
+	ok(zooming.poseAt(2.1).fov > 31 && zooming.poseAt(2.35).fov === null, 'keyframe mode: the FOV goes back in 0.3 s when the playback stops');
+	near(new PathPlaybackPreview(zoom, 'smooth').poseAt(1).fov, 50, 'smooth mode: path.sample() FOV');
+	// spline mode: CameraPath::buildSplineData() played by the client
+	const curve = CameraPath.create('curve').point(a, 0, 0, 0).point(b, 90, 10, 2, 'in_out_sine').point(c, 180, 0, 3).point(vec(0, 75, 10), 270, 0, 2, 'linear', 0.5);
+	const data = curve.buildSplineData();
+	ok(data.curve.length === 4 && data.progress.length === 5 && data.progress[1].value === 1 / 3 && data.progress[4].time === 7.5 && data.rotations[1].pitch === 10, 'buildSplineData: curve, progress and rotation keys (a hold adds a key)');
+	const looped = curve.copy().setLoop(true).buildSplineData();
+	ok(looped.curve.length === 5 && looped.progress[looped.progress.length - 1].value === 1 && looped.progress[1].value === 0.25, 'buildSplineData: a loop closes the curve on the first keyframe');
+	const spline = new PathPlaybackPreview(curve, 'spline');
+	const smooth = new PathPlaybackPreview(curve, 'smooth');
+	curve.getKeyframeTimes().forEach((time, index) => {
+		nearVec(spline.poseAt(time).position, curve.keyframes[index].position, `spline mode: at keyframe ${index + 1} at its time`);
+		const rotation = curve.keyframes[index].getRotation();
+		ok(Math.abs(spline.poseAt(time).rotation.yaw - rotation.yaw) < 1e-6 && Math.abs(spline.poseAt(time).rotation.pitch - rotation.pitch) < 1e-6, `spline mode: keyframe ${index + 1}'s rotation at its time`);
+	});
+	ok([0.3, 1, 1.7, 3.3, 6.1].every((t) => vecDistance(spline.poseAt(t).position, smooth.poseAt(t).position) < 1e-9), 'spline mode: a Catmull-Rom path follows the same curve as smooth mode');
+	nearVec(spline.poseAt(7.25).position, vec(0, 75, 10), 'spline mode: holds stay on the keyframe');
+	const fast = new PathPlaybackPreview(curve, 'spline', { speed: 2 });
+	ok(vecDistance(fast.poseAt(1).position, spline.poseAt(1).position) < 1e-9 && fast.finishedAt < 3.85, 'spline mode: the client ignores the speed; the server stops after duration / speed');
+	const lines = new PathPlaybackPreview(straight, 'spline');
+	ok(lines.curvePoints(8).some((p) => p.z < -1e-3), 'spline mode: the instruction has no curve type, straight paths are drawn as Catmull-Rom');
+	const circle = new PathPlaybackPreview(curve.copy().setLoop(true), 'spline');
+	nearVec(circle.poseAt(7.6).position, circle.poseAt(0.05).position, 'spline mode, loop: the spline is sent again when the server wraps');
+	// path models and cutscene path events play in their mode
+	const library = { held: held.toArray(), straight: straight.toArray() };
+	const modelWorld = { entityState: () => ({ feet: vec(0, 64, 0), eyes: vec(0, 64 + EYE_HEIGHT, 0), yaw: 0, pitch: 0 }), getPath: (name) => library[name] ?? null };
+	const model = buildModel('path', { path: 'held', mode: 'keyframe' }, modelWorld);
+	const sim = simulateModel(model, modelWorld, { limit: 12 });
+	ok(model.mode === 'keyframe' && sim.finishedAt === model.playback.finishedAt, 'path model: keyframe mode, stops on PathPlayback\'s last tick');
+	const keyframeModel = buildModel('path', { path: 'straight', mode: 'keyframe' }, modelWorld);
+	const smoothModel = buildModel('path', { path: 'straight' }, modelWorld);
+	ok(vecDistance(modelPoseAt(simulateModel(keyframeModel, modelWorld), keyframeModel, 0.05, modelWorld).position, a) < 1e-9 && modelPoseAt(simulateModel(smoothModel, modelWorld), smoothModel, 0.05, modelWorld).position.x > 0.2, 'path model: keyframe mode waits for the departure tick, smooth mode moves at once');
+	ok(modelPoseAt(sim, model, sim.finishedAt + 0.1, modelWorld).firstPerson === true, 'path model: the view goes back when it ends');
+	threw = false;
+	try { buildModel('path', { path: 'held', mode: 'zigzag' }, modelWorld); } catch (e) { threw = /Unknown playback mode/.test(e.message); }
+	ok(threw, 'path model: unknown mode rejected');
+	const scene = new Cutscene('modes');
+	scene.add(1, 'path', { path: held.toArray(), mode: 'spline', speed: 1 });
+	const sceneCamera = cutsceneCamera(scene.getEvents(), { viewer: { feet: vec(0, 64, 0), yaw: 0, pitch: 0 }, duration: 10 });
+	const splineHeld = new PathPlaybackPreview(held, 'spline');
+	nearVec(sceneCamera.poseAt(2.7).position, splineHeld.poseAt(1.7).position, 'cutscene camera: a path event plays in its mode');
+	nearVec(sceneCamera.poseAt(9).position, c, 'cutscene camera: the last pose stays after a path');
+}
+
+// --- Resizing events (catalog.js: the field each action's getDuration() comes from) ------------------------------------
+{
+	const intro = CameraPath.create('intro');
+	intro.point(vec(0, 70, 0), 0, 0, 0, 'linear').point(vec(10, 70, 0), 90, 0, 4, 'linear');
+	const circle = CameraPath.create('circle');
+	circle.point(vec(0, 70, 0), 0, 0, 0, 'linear').point(vec(10, 70, 0), 90, 0, 4, 'linear').setLoop(true);
+	const library = { intro, circle };
+	const resolve = (name) => library[name] ?? null;
+	const resized = (type, data, length) => {
+		const event = { type, data };
+		const result = setEventLength(event, length, resolve);
+		return { data: event.data, length: result, key: eventResizer({ type, data }, resolve)?.key ?? null };
+	};
+	// TextAction / EffectAction: fade in + stay + fade out, only the stay changes, never below 0
+	let r = resized('fade', { color: '#000000', fadeIn: 0.5, stay: 0.5, fadeOut: 1 }, 4);
+	ok(r.data.stay === 2.5 && r.data.fadeIn === 0.5 && r.data.fadeOut === 1 && r.length === 4, 'resize fade: the stay changes, fade in / out are kept');
+	r = resized('fade', { fadeIn: 0.5, stay: 2, fadeOut: 1 }, 0.2);
+	ok(r.data.stay === 0 && r.length === 1.5, 'resize fade: the stay never goes below 0');
+	r = resized('fade', { fadeIn: 0, stay: 1, fadeOut: 0 }, 0);
+	near(r.length, MIN_EVENT_LENGTH, 'resize fade without fades: at least one tick');
+	r = resized('title', { title: 'Hi' }, 5);
+	ok(r.data.stay === 4 && r.data.fadeIn === undefined && r.length === 5, 'resize title: stay = length - default fade in / out (0.5 + 0.5)');
+	// Shot::getEaseTime(): only shots with an ease have a length
+	r = resized('camera', { preset: 'minecraft:free', ease: 'in_out_sine', easeTime: 1 }, 2.5);
+	ok(r.data.easeTime === 2.5 && r.length === 2.5, 'resize camera shot: the ease time');
+	ok(resized('camera', { preset: 'minecraft:free' }, 2).length === null, 'resize camera cut: not resizable');
+	near(resized('camera', { ease: 'linear', easeTime: 1 }, 0).length, MIN_EVENT_LENGTH, 'resize camera shot: at least one tick');
+	// EffectAction::getDuration(): shake and fov durations
+	r = resized('shake', { intensity: 1 }, 3);
+	ok(r.data.duration === 3 && r.length === 3, 'resize shake: the duration');
+	r = resized('fov', { fov: 30, duration: 1 }, -1);
+	ok(r.data.duration === 0 && r.length === 0, 'resize fov: the transition, down to an instant change');
+	// ModelAction: "duration" wins; revolutions when the length comes from them; a path model's speed
+	r = resized('model', { model: 'orbit', params: { center: [0, 70, 0], duration: 6 } }, 8.25);
+	ok(r.key === 'duration' && r.data.params.duration === 8.25 && r.length === 8.25, 'resize model: params.duration');
+	r = resized('model', { model: 'dolly', params: { from: [0, 64, 0], to: [5, 64, 0] } }, 2);
+	ok(r.data.params.duration === 2 && r.length === 2, 'resize dolly (5 s by default): sets params.duration');
+	r = resized('model', { model: 'follow', params: {} }, 4);
+	ok(r.data.params.duration === 4 && r.length === 4, 'resize follow (runs until stopped): sets params.duration');
+	r = resized('model', { model: 'orbit', params: { center: [0, 70, 0], speed: -30, revolutions: 2 } }, 6);
+	ok(r.key === 'revolutions' && r.data.params.revolutions === 0.5 && r.data.params.duration === undefined && r.length === 6, 'resize orbit with revolutions: the number of turns');
+	r = resized('model', { model: 'spiral', params: { center: [0, 64, 0], speed: 20, revolutions: 1 } }, 9);
+	ok(r.data.params.revolutions === 0.5 && r.length === 9, 'resize spiral with revolutions: the number of turns');
+	r = resized('model', { model: 'orbit', params: { center: '@self', speed: 30, revolutions: 2 } }, 6);
+	ok(r.key === 'duration' && r.data.params.duration === 6 && r.length === 6, 'resize orbit around the viewer (length unknown without a viewer): sets params.duration');
+	r = resized('model', { model: 'path', params: { path: 'intro' } }, 8);
+	ok(r.key === 'speed' && r.data.params.speed === 0.5 && r.length === 8, 'resize path model: params.speed = path length / length');
+	ok(resized('model', { model: 'path', params: { path: 'circle' } }, 8).length === null, 'resize path model: not when the path loops');
+	ok(resized('model', { model: 'path', params: { path: 'intro', loop: true } }, 8).length === null, 'resize path model: not when "loop" is on');
+	ok(resized('model', { model: 'path', params: { path: 'missing' } }, 8).length === null, 'resize path model: not when the path is unknown');
+	ok(resized('model', { model: 'nope', params: {} }, 8).length === null, 'resize unknown model: not resizable');
+	// PathAction::getDuration() = path length / speed, speed >= PathAction::MIN_SPEED
+	r = resized('path', { path: 'intro', mode: 'smooth', speed: 1 }, 2);
+	ok(r.data.speed === 2 && r.length === 2, 'resize path: the speed');
+	r = resized('path', { path: 'intro', speed: 1 }, 6);
+	ok(r.data.speed === 0.6667 && Math.abs(r.length - 6) < 5e-4, 'resize path: a short speed close to the length');
+	r = resized('path', { path: 'intro', speed: 1 }, 1000);
+	ok(r.data.speed === 0.01 && r.length === 400, 'resize path: the speed stays >= 0.01');
+	r = resized('path', { path: intro.toArray(), speed: 1 }, 8);
+	ok(r.data.speed === 0.5 && r.length === 8, 'resize path: embedded path');
+	ok(resized('path', { path: 'missing', speed: 1 }, 8).length === null, 'resize path: not when the path is not in the library');
+	for (const [type, data] of [['clear', {}], ['stop_shake', {}], ['hud', { visible: false, elements: [] }], ['message', { text: 'a' }], ['actionbar', { text: 'a' }], ['tip', { text: 'a' }], ['popup', { text: 'a' }], ['sound', { sound: 'random.pop' }], ['command', { command: 'say hi' }], ['teleport', { position: [0, 64, 0] }]]) {
+		ok(eventResizer({ type, data }, resolve) === null, `resize ${type}: instant, not resizable`);
+	}
+	// the resized values load in the plugin's loader (Cutscene::fromArray()) with the same lengths
+	const c = new Cutscene('resized');
+	const events = [
+		['fade', { color: '#000000', fadeIn: 0.5, stay: 0.5, fadeOut: 0.5 }, 3.2], ['title', { title: 'Hi', subtitle: '', fadeIn: 0.5, stay: 2, fadeOut: 0.5 }, 1.75],
+		['camera', { preset: 'minecraft:free', position: [0, 80, 0], ease: 'linear', easeTime: 1 }, 2.35], ['shake', { intensity: 0.5, duration: 1, shakeType: 'rotational' }, 0.6],
+		['fov', { fov: 50, duration: 0, ease: 'linear' }, 1.5], ['model', { model: 'orbit', params: { center: [0, 80, 0], speed: 20, revolutions: 1 } }, 4.5],
+		['model', { model: 'crane', params: { base: [0, 64, 0] } }, 7.05], ['path', { path: intro.toArray(), mode: 'smooth', speed: 1 }, 3],
+	].map(([type, data, length], i) => {
+		const event = c.add(i, type, data);
+		setEventLength(event, length, resolve);
+		return [event, length];
+	});
+	const loaded = Cutscene.fromJson(c.toJson());
+	ok(loaded.events.length === events.length, 'resized cutscene loads');
+	for (const [event, length] of events) {
+		const back = loaded.events.find((e) => e.time === event.time);
+		near(Cutscene.eventDuration(back, resolve), length, `resized ${event.type} keeps its length after export and load`, 5e-4);
+	}
 }
 
 // --- Plugin generator -----------------------------------------------------------------------------------------------

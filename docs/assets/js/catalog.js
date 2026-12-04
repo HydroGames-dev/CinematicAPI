@@ -699,6 +699,124 @@ export function defaultEventData(type) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Event length (resizing events on the Cutscene Builder timeline)
+
+/** Shortest length an event gets by resizing it: one server tick. */
+export const MIN_EVENT_LENGTH = 0.05;
+
+/** PathAction::MIN_SPEED (PathPlayback::speed() clamps to it too). */
+const MIN_PATH_SPEED = 0.01;
+
+/** A number field as the action reads it (a number or a numeric string; missing = fallback), otherwise NaN. */
+const numberOr = (value, fallback) => {
+	if (value == null) return fallback;
+	return typeof value === 'number' || (typeof value === 'string' && value.trim() !== '') ? Number(value) : NaN;
+};
+
+/**
+ * How the length of an event (Action::getDuration()) can be changed, e.g. by dragging its end on the timeline.
+ * The length is not stored: it comes from the event's fields, and which one depends on the type:
+ *  - camera shot with an ease: easeTime (Shot::getEaseTime()); a cut has no length
+ *  - model: params.duration (ModelAction: "duration" wins over the model's own length), or params.revolutions when
+ *    the length comes from them (OrbitModel::revolutions(): 360 * turns / |speed|); a path model: params.speed
+ *    (PathPlayback::getExpectedDuration() = path length / speed), unless it loops or the path is not in the library
+ *  - path: speed (PathAction::getDuration() = path length / speed, at least PathAction::MIN_SPEED), when the path
+ *    is embedded or in the library
+ *  - fade, title: stay (the length is fade in + stay + fade out; in and out are kept, stay never goes below 0)
+ *  - shake: duration; field of view: duration (the transition; 0 = an instant change)
+ * Instant events (HUD, chat message, action bar, tip, popup, sound, command, teleport, clear camera, stop shake)
+ * give null, like events whose length cannot be worked out here.
+ *
+ * Returns {key, inParams, label, unit, min, max, value(length)}: the field (in data.params when inParams), the
+ * shortest and longest length it allows, and the field value that gives a length.
+ */
+export function eventResizer(event, resolvePath) {
+	const d = event.data ?? {};
+	const field = (key, label, unit, min, value) => ({ key, inParams: false, label, unit, min, max: Infinity, value });
+	switch (event.type) {
+		case 'camera':
+			return d.ease != null ? field('easeTime', 'Transition', 's', MIN_EVENT_LENGTH, (length) => length) : null;
+		case 'model':
+			return modelResizer(d, resolvePath);
+		case 'path': {
+			let path;
+			try {
+				path = d.path !== null && typeof d.path === 'object' ? CameraPath.fromArray(d.path) : resolvePath?.(d.path);
+			} catch {
+				return null;
+			}
+			return pathSpeedResizer(path, false);
+		}
+		case 'fade':
+		case 'title': {
+			const fadeIn = numberOr(d.fadeIn, 0.5);
+			const fadeOut = numberOr(d.fadeOut, 0.5);
+			if (!(fadeIn >= 0 && fadeOut >= 0)) return null;
+			return field('stay', 'Stay', 's', Math.max(MIN_EVENT_LENGTH, fadeIn + fadeOut), (length) => Math.max(0, length - fadeIn - fadeOut));
+		}
+		case 'shake':
+			return field('duration', 'Duration', 's', MIN_EVENT_LENGTH, (length) => length);
+		case 'fov':
+			return field('duration', 'Transition', 's', 0, (length) => length);
+		default:
+			return null;
+	}
+}
+
+function pathSpeedResizer(path, inParams) {
+	const length = path ? path.getDuration() : 0;
+	if (!(length > 0)) return null;
+	return { key: 'speed', inParams, label: 'Speed', unit: '×', min: Math.min(MIN_EVENT_LENGTH, length / MIN_PATH_SPEED), max: length / MIN_PATH_SPEED, value: (seconds) => length / seconds };
+}
+
+function modelResizer(d, resolvePath) {
+	const spec = findModel(d.model);
+	const p = d.params ?? {};
+	if (!spec || typeof p !== 'object' || (Array.isArray(p) && p.length)) return null;
+	if (spec.type === 'path') {
+		// PathPlayback ignores "duration" (ModelAction still counts it for the cutscene length): leave those alone
+		if (p.duration != null) return null;
+		const path = resolvePath?.(p.path ?? p.name);
+		let loop;
+		try {
+			loop = p.loop != null ? Json.bool(p.loop, 'loop') : path?.loop;
+		} catch {
+			return null;
+		}
+		return loop ? null : pathSpeedResizer(path, true);
+	}
+	if (p.duration == null && p.revolutions != null) {
+		let counted = 0;
+		try { counted = modelEventDuration(d, resolvePath); } catch { /* invalid: set the duration instead */ }
+		const speed = numberOr(p.speed, 20);
+		const turns = numberOr(p.revolutions, NaN);
+		if (counted > 0 && speed !== 0 && Number.isFinite(speed) && Number.isFinite(turns)) {
+			return { key: 'revolutions', inParams: true, label: 'Revolutions', unit: 'turns', min: MIN_EVENT_LENGTH, max: Infinity, value: (length) => (Math.sign(turns) || 1) * (length * Math.abs(speed)) / 360 };
+		}
+	}
+	return { key: 'duration', inParams: true, label: 'Duration', unit: 's', min: MIN_EVENT_LENGTH, max: Infinity, value: (length) => length };
+}
+
+/**
+ * Gives an event a new length by changing the field eventResizer() names, in place. The length is clamped to what
+ * the field allows. Returns the event's new length (Action::getDuration()), or null when its length cannot change.
+ */
+export function setEventLength(event, length, resolvePath) {
+	const resizer = eventResizer(event, resolvePath);
+	if (!resizer || !Number.isFinite(length)) return null;
+	if (resizer.inParams && (event.data.params == null || Array.isArray(event.data.params))) event.data.params = {};
+	const fields = resizer.inParams ? event.data.params : event.data;
+	const target = Math.min(resizer.max, Math.max(resizer.min, length));
+	const exact = resizer.value(target);
+	// the shortest value that keeps the length within half a millisecond (a speed of 0.6667 rather than 0.666667)
+	for (let digits = 3; digits <= 6; digits++) {
+		fields[resizer.key] = Math.round(exact * 10 ** digits) / 10 ** digits;
+		if (Math.abs(Cutscene.eventDuration(event, resolvePath) - target) < 5e-4) break;
+	}
+	return Cutscene.eventDuration(event, resolvePath);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Cutscene model (cutscene/Cutscene.php)
 
 let nextEventId = 1;

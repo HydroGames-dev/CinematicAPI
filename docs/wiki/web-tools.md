@@ -9,7 +9,7 @@ The tools share a JavaScript port of the plugin's maths (easing curves, path int
 | Page | What it is for | Produces / reads |
 | --- | --- | --- |
 | [Path editor](https://hydrogames-dev.github.io/CinematicAPI/editor.html) (`editor.html`) | Build camera paths in a 3D view: keyframes, durations, holds, eases, look-at targets, FOV, interpolation and loop. A small preview shows what the in-game camera sees. Also generates orbit, spiral, line, figure-eight and crane paths. Has a local library, undo, share links and a **Download plugin** button. | Path JSON (`paths/<name>.json`), PHP code, commands |
-| [Cutscene builder](https://hydrogames-dev.github.io/CinematicAPI/cutscene.html) (`cutscene.html`) | Lay out a cutscene timeline (camera shots, models, paths, fades, titles, sounds, commands, teleports…) by dragging events. A simulated game screen shows fades, titles, HUD and chat, and problems are listed. | Cutscene JSON (`cutscenes/<name>.json`), PHP code |
+| [Cutscene builder](https://hydrogames-dev.github.io/CinematicAPI/cutscene.html) (`cutscene.html`) | Lay out a cutscene timeline (camera shots, models, paths, fades, titles, sounds, commands, teleports…) by dragging events, and drag an event's right edge to change its length. A simulated game screen shows the camera view in 3D with fades, titles, HUD and chat, and problems are listed. | Cutscene JSON (`cutscenes/<name>.json`), PHP code |
 | [Model builder](https://hydrogames-dev.github.io/CinematicAPI/models.html) (`models.html`) | Pick one of the 15 camera model types and its parameters, and watch it run in a 3D simulation using the plugin's own tick logic. | `/cinematic model …` commands, PHP code, cutscene `model` events |
 | [Easing previewer](https://hydrogames-dev.github.io/CinematicAPI/easing.html) (`easing.html`) | Compare the 33 ease curves of `Ease`. | Ease names for JSON, commands and PHP |
 | [Preset generator](https://hydrogames-dev.github.io/CinematicAPI/presets.html) (`presets.html`) | Describe a custom camera preset. | `config.yml` entries and PHP `Preset::create()` code |
@@ -17,6 +17,8 @@ The tools share a JavaScript port of the plugin's maths (easing curves, path int
 | [Command reference](https://hydrogames-dev.github.io/CinematicAPI/commands.html) (`commands.html`) | Browse and build `/cinematic` commands. | Commands to paste in game or in the console |
 | [Plugin generator](https://hydrogames-dev.github.io/CinematicAPI/plugin.html) (`plugin.html`) | Build a complete plugin from your paths and cutscenes, with no PHP needed. It bundles the files and plays them from commands (with their own permissions) or when players join (optionally only on the first join). | A ready-to-load `.phar`, or the source as a `.zip` |
 | [Wiki](https://hydrogames-dev.github.io/CinematicAPI/wiki.html) (`wiki.html`) | This wiki, rendered on the website. | — |
+
+In the cutscene builder an event's length comes from its own settings, so dragging its right edge (or pressing Alt+← / Alt+→ on the selected event) changes the setting it comes from: the stay of fades and titles, the transition of camera shots and FOV changes, the duration of shakes and models (or an orbit's revolutions), or the speed of a path. Instant events (sounds, commands, chat, teleports…) and camera cuts have no length to change.
 
 Replay files are gzip-compressed; the replay viewer needs a browser with `DecompressionStream` support (all current browsers).
 

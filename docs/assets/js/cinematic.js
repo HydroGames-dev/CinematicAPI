@@ -755,6 +755,40 @@ export class CameraPath {
 		return points;
 	}
 
+	/**
+	 * CameraPath::buildSplineData(), the content of toSplineInstruction(): the curve (keyframe positions, the first
+	 * again when looping), progress keys {value, time, ease} and rotation keys {pitch, yaw, time, ease}. A hold adds
+	 * a second key with the same value at its end (linear).
+	 */
+	buildSplineData() {
+		const count = this.keyframes.length;
+		const curve = this.keyframes.map((k) => vecCopy(k.position));
+		if (this.loop && count > 1) curve.push(vecCopy(this.keyframes[0].position));
+		const segments = Math.max(1, curve.length - 1);
+		const progress = [];
+		const rotations = [];
+		let t = 0.0;
+		this.keyframes.forEach((keyframe, index) => {
+			const value = index / segments;
+			const { yaw, pitch } = keyframe.getRotation();
+			progress.push({ value, time: t, ease: keyframe.ease });
+			rotations.push({ pitch, yaw, time: t, ease: keyframe.ease });
+			if (keyframe.hold > 0) {
+				t += keyframe.hold;
+				progress.push({ value, time: t, ease: Ease.LINEAR });
+				rotations.push({ pitch, yaw, time: t, ease: Ease.LINEAR });
+			}
+			t += this.getSegmentDuration(index);
+		});
+		if (this.loop && count > 1) {
+			const first = this.keyframes[0];
+			const { yaw, pitch } = first.getRotation();
+			progress.push({ value: 1.0, time: t, ease: first.ease });
+			rotations.push({ pitch, yaw, time: t, ease: first.ease });
+		}
+		return { curve, progress, rotations };
+	}
+
 	// --- transformations ---
 
 	/** Moves the whole path (positions and look-at points). */
@@ -874,6 +908,287 @@ export class CameraPath {
 		}
 		return CameraPath.fromArray(Json.array(data, 'path'), fallbackName);
 	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// PathPlaybackPreview: a path as the player sees it in each playback mode (src/cinematic/path/PathPlayback.php and
+// what the game client does with the instructions it sends)
+
+const PLAYBACK_TICK = 0.05; // BaseModel::TICK_SECONDS, the server tick
+
+/**
+ * Camera pose of `PathPlayback` at `t` seconds (real time) after it started, for a playback mode:
+ *  - smooth: every tick the server sends the sample one tick ahead, eased linearly over that tick, so the camera
+ *    follows path.sample(t * speed).
+ *  - keyframe: PathPlayback's ticks are replayed: a cut to the first keyframe, then one eased "set" per keyframe,
+ *    sent on the first tick at or after the time the camera leaves the previous keyframe, with the arriving
+ *    keyframe's ease and the segment duration (speed applied). The client eases from wherever the camera is, so
+ *    without a hold an ease is cut short by up to one tick: positions move in straight lines, yaw and pitch are
+ *    interpolated as sent (PathPlayback keeps the yaw continuous for that) and the FOV runs on its own channel.
+ *    Step paths cut on the tick each keyframe is reached.
+ *  - spline: a cut to the first sample, then the client plays CameraPath::toSplineInstruction() (buildSplineData()):
+ *    progress and rotation keys are eased with the key they arrive at, and the progress (0..1) is a position on a
+ *    uniform Catmull-Rom curve through the keyframes. The client plays it in getDuration() seconds whatever the
+ *    speed (the instruction has no speed); the server sends it again when a loop wraps and stops after
+ *    getDuration() / speed. Only the first keyframe's FOV is applied (the cut).
+ * When a playback that changed the FOV stops, the FOV eases back to the player's own in 0.3 s (PathPlayback::stop()).
+ * The last pose stays after the end (cutscenes; models clear the camera, see modelsim.js).
+ *
+ * The Bedrock documentation does not say which curve the client uses for an instruction without a spline type, nor
+ * how it interpolates rotation keys: Catmull-Rom (the curve of the Script API's CatmullRomSpline, "passes through
+ * all" its control points, with the end points repeated) and a plain eased lerp of the sent values are used.
+ */
+export class PathPlaybackPreview {
+	/**
+	 * `speed`: PathPlayback::speed() (0.01 or more), `loop`: PathPlayback::loop() (null = the path's own setting),
+	 * `maxSeconds`: how long a looping playback is simulated for.
+	 */
+	constructor(path, mode = PlaybackMode.SMOOTH, { speed = 1.0, loop = null, maxSeconds = 3600 } = {}) {
+		this.path = path;
+		this.mode = PlaybackMode.fromString(mode);
+		this.speed = Math.max(0.01, speed);
+		this.loop = loop ?? path.loop;
+		this.duration = path.getDuration();
+		this.maxTicks = Math.ceil(maxSeconds / PLAYBACK_TICK);
+		this.times = path.getKeyframeTimes();
+		this.spline = this.mode === PlaybackMode.SPLINE ? path.buildSplineData() : null;
+		this.hasFov = path.keyframes.some((k) => k.fov !== null);
+		/** Real time of the tick PathPlayback::tick() returns false on (the camera model stops), null while looping. */
+		this.finishedAt = null;
+		if (!this.loop || this.duration <= 0) {
+			const step = PLAYBACK_TICK * this.speed;
+			if (this.duration / step > 1.0e6) {
+				this.finishedAt = Math.ceil(this.duration / step) * PLAYBACK_TICK;
+			} else {
+				let time = 0.0;
+				let tick = 0;
+				do {
+					tick++;
+					time += step;
+				} while (time < this.duration);
+				this.finishedAt = tick * PLAYBACK_TICK;
+			}
+		}
+		this.sim = null;
+	}
+
+	/** {position, rotation, fov} at `t` seconds (fov null = the player's own / unchanged). */
+	poseAt(t) {
+		const path = this.path;
+		if (path.keyframes.length === 0) return null;
+		t = Math.max(0.0, t);
+		if (this.mode === PlaybackMode.SMOOTH) {
+			let local = t * this.speed;
+			if (this.loop && this.duration > 0) local = fmod(local, this.duration);
+			const sample = path.sample(Math.min(local, this.duration));
+			let fov = sample.fov;
+			if (this.finishedAt !== null && this.hasFov && t >= this.finishedAt) {
+				const u = (t - this.finishedAt) / 0.3;
+				fov = u >= 1 ? null : CameraMath.lerp(path.sample(this.duration).fov ?? CameraPath.DEFAULT_FOV, CameraPath.DEFAULT_FOV, u);
+			}
+			return { position: sample.position, rotation: sample.rotation, fov };
+		}
+		this.run(t);
+		const fov = this.fovAt(t);
+		if (this.mode === PlaybackMode.SPLINE) {
+			const starts = this.sim.splines;
+			let start = starts[0];
+			for (const s of starts) if (s <= t + 1.0e-9) start = s;
+			return { ...this.splinePose(Math.min(t - start, this.duration)), fov };
+		}
+		const pose = this.setPoseAt(t);
+		return { position: pose.position, rotation: pose.rotation, fov };
+	}
+
+	/** Points to draw the path the camera travels in this mode (`resolution` points per segment). */
+	curvePoints(resolution = 24) {
+		const path = this.path;
+		const n = path.keyframes.length;
+		if (this.mode === PlaybackMode.SMOOTH || n < 2) return path.getCurvePoints(resolution);
+		if (this.mode === PlaybackMode.SPLINE) {
+			const curve = this.spline.curve;
+			const points = [vecCopy(curve[0])];
+			for (let segment = 0; segment < curve.length - 1; segment++) {
+				for (let s = 1; s <= resolution; s++) points.push(splinePoint(curve, (segment + s / resolution) / (curve.length - 1)));
+			}
+			return points;
+		}
+		// keyframe mode: where the camera actually goes over one playback (cuts for step paths)
+		if (path.interpolation === Interpolation.STEP) return path.getCurvePoints(resolution);
+		const end = Math.min(this.maxTicks * PLAYBACK_TICK, this.finishedAt !== null ? this.finishedAt + PLAYBACK_TICK : this.duration / this.speed + PLAYBACK_TICK);
+		this.run(end);
+		const count = Math.max(2, resolution * n);
+		const times = [];
+		for (let i = 0; i <= count; i++) times.push((end * i) / count);
+		for (const set of this.sim.sets) {
+			if (set.time <= end) times.push(set.time);
+			if (set.easeTime > 0 && set.time + set.easeTime <= end) times.push(set.time + set.easeTime);
+		}
+		times.sort((a, b) => a - b);
+		return times.map((time) => this.setPoseAt(time).position);
+	}
+
+	// --- server side (PathPlayback::start() and tick()) ---
+
+	/** Simulates the server ticks up to `t` seconds. */
+	run(t) {
+		const path = this.path;
+		let sim = this.sim;
+		if (sim === null) {
+			sim = this.sim = { tick: 0, time: 0.0, nextKeyframe: 0, nextDeparture: 0, lastYaw: null, lastFov: null, fovChanged: false, done: false, sets: [], fovs: [], splines: [] };
+			this.sendSample(0.0, path.sample(0.0), 0.0);
+			if (this.mode === PlaybackMode.SPLINE) sim.splines.push(0.0);
+			this.fireKeyframes(0.0);
+		}
+		while (!sim.done && sim.tick < this.maxTicks && (sim.tick + 1) * PLAYBACK_TICK <= t + 1.0e-9) {
+			const now = ++sim.tick * PLAYBACK_TICK;
+			sim.time += PLAYBACK_TICK * this.speed;
+			if (sim.time >= this.duration) {
+				if (this.loop && this.duration > 0) {
+					this.fireKeyframes(now);
+					sim.time = fmod(sim.time, this.duration);
+					sim.nextKeyframe = 0;
+					sim.nextDeparture = 0;
+					if (this.mode === PlaybackMode.SPLINE) sim.splines.push(now);
+				} else {
+					sim.time = this.duration;
+					this.fireKeyframes(now);
+					if (this.mode !== PlaybackMode.SPLINE) this.sendSample(now, path.sample(this.duration), PLAYBACK_TICK);
+					sim.done = true;
+					// PathPlayback::stop(): resetFov(0.3)
+					if (sim.fovChanged) sim.fovs.push({ time: now, fov: null, ease: Ease.LINEAR, easeTime: 0.3, from: this.fovAt(now) });
+					break;
+				}
+			}
+			this.fireKeyframes(now);
+			if (this.mode === PlaybackMode.KEYFRAME) this.sendKeyframeDepartures(now);
+		}
+	}
+
+	fireKeyframes(now) {
+		const sim = this.sim;
+		while (sim.nextKeyframe < this.times.length && sim.time >= this.times[sim.nextKeyframe]) {
+			const index = sim.nextKeyframe++;
+			if (this.mode === PlaybackMode.KEYFRAME && this.path.interpolation === Interpolation.STEP && index > 0) {
+				this.sendSample(now, this.path.sample(this.times[index]), 0.0);
+			}
+		}
+	}
+
+	sendKeyframeDepartures(now) {
+		const path = this.path;
+		const sim = this.sim;
+		if (path.interpolation === Interpolation.STEP) return;
+		const count = path.keyframes.length;
+		while (sim.nextDeparture < count && sim.time >= this.times[sim.nextDeparture] + path.keyframes[sim.nextDeparture].hold) {
+			const index = sim.nextDeparture++;
+			const segment = path.getSegmentDuration(index);
+			if (segment <= 0) continue;
+			const next = path.keyframes[(index + 1) % count];
+			const rotation = next.getRotation();
+			this.sendSet(now, next.position, { yaw: this.continuousYaw(rotation.yaw), pitch: rotation.pitch }, next.ease, segment / this.speed);
+			if (next.fov !== null) this.sendFov(now, next.fov, segment / this.speed, next.ease);
+		}
+	}
+
+	continuousYaw(yaw) {
+		const sim = this.sim;
+		sim.lastYaw = sim.lastYaw === null ? yaw : sim.lastYaw + CameraMath.angleDelta(sim.lastYaw, yaw);
+		return sim.lastYaw;
+	}
+
+	sendSample(now, sample, easeSeconds) {
+		const rotation = { yaw: this.continuousYaw(sample.rotation.yaw), pitch: sample.rotation.pitch };
+		this.sendSet(now, sample.position, rotation, easeSeconds > 0 ? Ease.LINEAR : null, easeSeconds);
+		if (sample.fov !== null) this.sendFov(now, sample.fov, easeSeconds, Ease.LINEAR);
+	}
+
+	sendSet(now, position, rotation, ease, easeTime) {
+		this.sim.sets.push({ time: now, position: vecCopy(position), rotation, ease, easeTime: ease === null ? 0.0 : easeTime, from: this.setPoseAt(now) });
+	}
+
+	sendFov(now, fov, seconds, ease) {
+		const sim = this.sim;
+		if (sim.lastFov !== null && Math.abs(sim.lastFov - fov) < 0.05) return;
+		sim.lastFov = fov;
+		sim.fovChanged = true;
+		sim.fovs.push({ time: now, fov, ease, easeTime: seconds, from: this.fovAt(now) });
+	}
+
+	// --- client side ---
+
+	/** Where the "set" instructions sent so far put the camera at `t` (each ease starts where the camera is). */
+	setPoseAt(t) {
+		const sets = this.sim.sets;
+		const set = lastAt(sets, t);
+		if (set === null) return null;
+		const target = { position: set.position, rotation: set.rotation };
+		if (set.easeTime <= 0 || set.from === null) return target;
+		const local = (t - set.time) / set.easeTime;
+		if (local >= 1) return target;
+		const u = Ease.apply(set.ease, local);
+		const from = set.from;
+		return {
+			position: CameraMath.lerpVector(from.position, set.position, u),
+			rotation: { yaw: CameraMath.lerp(from.rotation.yaw, set.rotation.yaw, u), pitch: CameraMath.lerp(from.rotation.pitch, set.rotation.pitch, u) },
+		};
+	}
+
+	/** FOV the instructions sent so far give at `t`; null = the player's own. */
+	fovAt(t) {
+		const entry = lastAt(this.sim.fovs, t);
+		if (entry === null) return null;
+		const local = entry.easeTime > 0 ? (t - entry.time) / entry.easeTime : 1;
+		if (local >= 1) return entry.fov;
+		const target = entry.fov ?? CameraPath.DEFAULT_FOV;
+		return CameraMath.lerp(entry.from ?? CameraPath.DEFAULT_FOV, target, Ease.apply(entry.ease, local));
+	}
+
+	/** The client's spline at `c` seconds after it was sent. */
+	splinePose(c) {
+		const { curve, progress, rotations } = this.spline;
+		const alpha = keyedValue(progress, c, (k) => k.value);
+		return {
+			position: splinePoint(curve, alpha),
+			rotation: { yaw: keyedValue(rotations, c, (k) => k.yaw), pitch: keyedValue(rotations, c, (k) => k.pitch) },
+		};
+	}
+}
+
+/** Last entry of a time-ordered list at or before `t` (the later one on equal times). */
+function lastAt(list, t) {
+	let lo = 0;
+	let hi = list.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >> 1;
+		if (list[mid].time <= t + 1.0e-9) lo = mid + 1;
+		else hi = mid;
+	}
+	return lo === 0 ? null : list[lo - 1];
+}
+
+/** Value of time-ordered keys at `t`, eased with the ease of the key it moves towards. */
+function keyedValue(keys, t, value) {
+	if (keys.length === 0) return 0.0;
+	let index = -1;
+	while (index + 1 < keys.length && keys[index + 1].time <= t) index++;
+	if (index < 0) return value(keys[0]);
+	if (index === keys.length - 1) return value(keys[index]);
+	const a = keys[index];
+	const b = keys[index + 1];
+	const span = b.time - a.time;
+	if (span <= 0) return value(b);
+	return CameraMath.lerp(value(a), value(b), Ease.apply(b.ease, (t - a.time) / span));
+}
+
+/** Point at `alpha` (0..1) of a uniform Catmull-Rom curve through `curve`, end points repeated. */
+function splinePoint(curve, alpha) {
+	const m = curve.length - 1;
+	if (m <= 0) return vecCopy(curve[0]);
+	const s = clamp(alpha, 0.0, 1.0) * m;
+	const segment = Math.min(m - 1, Math.floor(s));
+	const u = s - segment;
+	return CameraMath.catmullRomVector(curve[Math.max(0, segment - 1)], curve[segment], curve[segment + 1], curve[Math.min(m, segment + 2)], u);
 }
 
 /** PathManager::isValidName(): letters, digits, "_", "-" and "." (max 64). Same rule for cutscenes and replays. */

@@ -5,13 +5,18 @@
  * The world is a flat preview world. The watching player ("@self") stands still where the cutscene teleports them
  * (or at `viewer`); other entity references are players standing still next to them. Models run through the ports
  * of modelsim.js with clear_on_finish turned off, like ModelAction does. Player presets (third person, follow orbit,
- * boom...) are positioned by the client in game, so they are approximated here.
+ * boom...) are placed like the client places them (presetCamera() of modelsim.js) and paths play in their playback
+ * mode (PathPlaybackPreview of cinematic.js). Blocks do not push a third-person camera closer: the preview world
+ * is flat.
  *
  * Three-free so the self-test can run it in Node.
  */
-import { CameraMath, CameraPath, Ease, Json, vec, vecAdd, vecScale } from './cinematic.js';
-import { EXTRA_PRESETS, findModel, parseEntityReference } from './catalog.js';
-import { buildModel, simulateModel, modelPoseAt, EYE_HEIGHT } from './modelsim.js';
+import { CameraMath, CameraPath, Ease, Json, PathPlaybackPreview, PlaybackMode, vec, vecAdd, vecScale } from './cinematic.js';
+import { findModel, parseEntityReference } from './catalog.js';
+import { buildModel, simulateModel, modelPoseAt, presetCamera, resolvePreset, EYE_HEIGHT, PLAYER_HEIGHT } from './modelsim.js';
+
+/** Presets the client switches to without a transition ("The Camera System": eased transitions to them are not allowed). */
+const NO_EASE_PRESETS = ['minecraft:first_person', 'minecraft:third_person', 'minecraft:third_person_front'];
 
 const CAMERA_EVENTS = new Set(['camera', 'model', 'path', 'clear']);
 /** Model parameters that name a point the camera looks at or moves around. */
@@ -65,13 +70,14 @@ export function previewViewerFeet(events) {
  * Builds the camera track of a cutscene.
  * `events`: Cutscene.getEvents() ({time, type, data}, sorted). Options: `viewer` = {feet, yaw, pitch} at the start,
  * `duration` = the cutscene length, `resolvePath(name)` = CameraPath of the library or null,
- * `getPathData(name)` = raw path data of the library or null (for "path" models).
+ * `getPathData(name)` = raw path data of the library or null (for "path" models), `presets` = custom preset
+ * definitions (config.yml keys) besides the bundled ones.
  *
  * Returns {poseAt(t), entityAt(ref, t), others, targets}: poseAt gives {position, rotation, fov (null = unchanged),
  * firstPerson, event, note}; `others` are the entity references besides the viewer; `targets` the fixed points
  * the camera looks at or moves around.
  */
-export function cutsceneCamera(events, { viewer, duration, resolvePath = () => null, getPathData = () => null }) {
+export function cutsceneCamera(events, { viewer, duration, resolvePath = () => null, getPathData = () => null, presets = [] }) {
 	// the watching player: where they stand, changed by teleports
 	const states = [{ time: -Infinity, feet: viewer.feet, yaw: viewer.yaw ?? 0, pitch: viewer.pitch ?? 0 }];
 	for (const event of events) {
@@ -116,7 +122,7 @@ export function cutsceneCamera(events, { viewer, duration, resolvePath = () => n
 			yaw = CameraMath.lookAt(feet, home).yaw;
 			pitch = 0;
 		}
-		return { feet, eyes: vec(feet.x, feet.y + EYE_HEIGHT, feet.z), yaw, pitch, eyeHeight: EYE_HEIGHT };
+		return { feet, eyes: vec(feet.x, feet.y + EYE_HEIGHT, feet.z), yaw, pitch, eyeHeight: EYE_HEIGHT, height: PLAYER_HEIGHT };
 	}
 
 	const firstPerson = (t) => {
@@ -158,20 +164,25 @@ export function cutsceneCamera(events, { viewer, duration, resolvePath = () => n
 				if (!path) return hold(typeof d.path === 'string' && d.path !== '' ? `"${d.path}" is not in your library: no preview` : 'No path: the event does nothing');
 				if (path.keyframes.length === 0) return hold('The path has no keyframes');
 				const speed = Math.max(0.01, num(d.speed, 1));
-				// PathPlayback cuts to the first sample, then plays; the last frame stays when it ends
+				let mode = PlaybackMode.SMOOTH;
+				try { mode = PlaybackMode.fromString(d.mode ?? 'smooth'); } catch { /* invalid: smooth */ }
+				// PathAction: PathPlayback in its mode, clear_on_finish off (the last pose stays when it ends)
+				const playback = new PathPlaybackPreview(path, mode, { speed, maxSeconds: MAX_MODEL_SECONDS });
 				return (t) => {
-					const sample = path.sample((t - event.time) * speed);
-					return { position: sample.position, rotation: sample.rotation, fov: sample.fov ?? null, firstPerson: false };
+					const pose = playback.poseAt(t - event.time);
+					return { position: pose.position, rotation: pose.rotation, fov: pose.fov ?? null, firstPerson: false };
 				};
 			}
 			case 'model': {
-				const world = { entityState: (ref, local) => entityAt(ref, event.time + local), getPath: getPathData };
+				const world = { entityState: (ref, local) => entityAt(ref, event.time + local), getPath: getPathData, presets };
 				try {
 					const model = buildModel(String(d.model ?? ''), d.params ?? {}, world);
 					model.clearOnFinish = false;
 					const sim = simulateModel(model, world, { start: { position: from.position, rotation: from.rotation }, limit: length + 0.1 });
-					const approximate = model.clientSide && model.type !== 'path' ? 'client-side camera: approximated' : null;
-					return (t) => ({ ...modelPoseAt(sim, model, t - event.time, world), firstPerson: false, note: approximate });
+					return (t) => {
+						const pose = modelPoseAt(sim, model, t - event.time, world);
+						return { ...pose, firstPerson: false, note: pose.notes?.length ? pose.notes.join('; ') : null };
+					};
 				} catch (e) {
 					return hold(`No preview: ${e.message}`);
 				}
@@ -183,53 +194,28 @@ export function cutsceneCamera(events, { viewer, duration, resolvePath = () => n
 
 	/** CameraAction: Shot::toInstruction() with the client's ease from the current camera. */
 	function shotPose(d, age, from, t) {
-		const preset = typeof d.preset === 'string' ? d.preset : 'minecraft:free';
+		const preset = resolvePreset(typeof d.preset === 'string' ? d.preset : 'minecraft:free', presets);
 		const target = presetPose(preset, d, t);
 		let ease = null;
 		try { ease = d.ease != null ? Ease.fromString(d.ease) : null; } catch { ease = null; }
 		const easeTime = num(d.easeTime, 1);
-		if (ease === null || easeTime <= 0 || age >= easeTime) return target;
+		if (ease === null || easeTime <= 0 || age >= easeTime || NO_EASE_PRESETS.includes(preset.base)) return target;
 		const u = Ease.apply(ease, age / easeTime);
 		const position = vecAdd(from.position, vecScale(vec(target.position.x - from.position.x, target.position.y - from.position.y, target.position.z - from.position.z), u));
-		const facing = toVec(d.lookAt);
-		const rotation = facing && !target.firstPerson ? CameraMath.lookAt(position, facing) : {
+		const facing = preset.base === 'minecraft:free' ? toVec(d.lookAt) : null;
+		const rotation = facing ? CameraMath.lookAt(position, facing) : {
 			yaw: from.rotation.yaw + (target.rotation.yaw - from.rotation.yaw) * u,
 			pitch: from.rotation.pitch + (target.rotation.pitch - from.rotation.pitch) * u,
 		};
 		return { ...target, position, rotation, firstPerson: false };
 	}
 
+	/** Where the client puts the camera for a shot's preset (presetCamera() of modelsim.js), around the viewer. */
 	function presetPose(preset, d, t) {
 		const me = entityAt('@self', t);
-		if (preset === 'minecraft:first_person') return firstPerson(t);
-		const extra = EXTRA_PRESETS.find((p) => p.name === preset);
-		const base = extra?.inherit ?? preset;
-		if (['minecraft:third_person', 'minecraft:third_person_front', 'minecraft:follow_orbit', 'minecraft:fixed_boom'].includes(base)) {
-			const radius = num(extra?.fields?.radius, base === 'minecraft:fixed_boom' ? 10 : 4);
-			const offset = toVec(d.entityOffset) ?? toVec(extra?.fields?.entity_offset) ?? vec(0, 0, 0);
-			const pivot = vecAdd(me.eyes, offset);
-			const front = base === 'minecraft:third_person_front';
-			const boom = base === 'minecraft:fixed_boom';
-			const look = boom ? CameraMath.direction(0, 45) : CameraMath.direction(me.yaw, me.pitch);
-			let position = vecAdd(pivot, vecScale(look, front ? radius : -radius));
-			const viewOffset = d.viewOffset ?? extra?.fields?.view_offset;
-			if (viewOffset != null) {
-				try {
-					const o = Json.toVector2(viewOffset);
-					const yaw = (me.yaw * Math.PI) / 180;
-					position = vecAdd(position, vec(-Math.cos(yaw) * o.x, o.y, -Math.sin(yaw) * o.x));
-				} catch { /* invalid offset */ }
-			}
-			const rotation = front || boom ? CameraMath.lookAt(position, pivot) : { yaw: me.yaw, pitch: me.pitch };
-			return { position, rotation, firstPerson: false, note: 'player preset: approximated' };
-		}
-		// minecraft:free and custom presets: the shot's own position and rotation (the client keeps the rest)
-		const position = toVec(d.position) ?? me.eyes;
-		const facing = toVec(d.lookAt);
-		let rotation = { yaw: me.yaw, pitch: me.pitch };
-		if (facing) rotation = CameraMath.lookAt(position, facing);
-		else if (d.rotation != null && typeof d.rotation === 'object') rotation = { yaw: num(d.rotation.yaw ?? d.rotation[0], 0), pitch: num(d.rotation.pitch ?? d.rotation[1], 0) };
-		return { position, rotation, firstPerson: false };
+		if (preset.base === 'minecraft:first_person') return firstPerson(t);
+		const pose = presetCamera(preset, me, { rotation: d.rotation, position: d.position, entityOffset: d.entityOffset, viewOffset: d.viewOffset, facing: d.lookAt });
+		return { position: pose.position, rotation: pose.rotation, firstPerson: false, note: pose.notes.length ? pose.notes.join('; ') : null };
 	}
 
 	return { poseAt, entityAt, others, targets };
