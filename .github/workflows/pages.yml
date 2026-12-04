@@ -41,12 +41,10 @@ jobs:
             *) echo "::notice::GitHub Pages is not enabled. Enable it in Settings → Pages (Source: 'GitHub Actions')." ;;
           esac
 
-  deploy:
+  # Upload and deploy are separate jobs so the artifact is complete before deploy-pages looks for it
+  build:
     needs: source
     if: needs.source.outputs.build_type == 'workflow'
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,6 +57,13 @@ jobs:
         with:
           path: docs
 
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
