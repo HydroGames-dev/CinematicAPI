@@ -59,6 +59,24 @@ final class CutsceneTest extends TestCase{
 		self::assertEquals($cutscene->toArray(), $copy->toArray());
 	}
 
+	public function testModelEventsUseTheModelsDefaultDuration() : void{
+		$cutscene = Cutscene::fromArray(["events" => [
+			["time" => 1, "type" => "model", "model" => "dolly", "params" => ["from" => [0, 70, 0], "to" => [10, 70, 0]]],
+			["time" => 2, "type" => "model", "model" => "spiral", "params" => ["center" => [0, 64, 0]]],
+			["time" => 3, "type" => "model", "model" => "orbit", "params" => ["center" => [0, 64, 0], "speed" => 30, "revolutions" => 2]],
+		]]);
+		//dolly 1 + 5, spiral 2 + 10, orbit 3 + 24
+		self::assertEqualsWithDelta(27.0, $cutscene->getDuration(), 1e-9);
+		//a model that needs a viewer cannot be measured in advance
+		$self = Cutscene::fromArray(["events" => [["time" => 1, "type" => "model", "model" => "orbit", "params" => ["center" => "@self"]]]]);
+		self::assertEqualsWithDelta(1.0, $self->getDuration(), 1e-9);
+	}
+
+	public function testEmptyModelParamsStayAnObject() : void{
+		$json = Cutscene::create("x")->modelType(0, "orbit")->toJson();
+		self::assertStringContainsString('"params": {}', $json);
+	}
+
 	public function testCallbacksCannotBeSaved() : void{
 		$cutscene = Cutscene::create("code")->call(1, function() : void{});
 		$this->expectException(\LogicException::class);

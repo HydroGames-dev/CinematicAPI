@@ -59,6 +59,23 @@ final class ModelFactoryTest extends TestCase{
 		self::assertFalse($model->shouldClearOnFinish());
 	}
 
+	public function testSpiralKeepsDefaultsForMissingRangeEnds() : void{
+		$model = $this->factory->create("spiral", ["center" => [0, 64, 0], "radius_to" => 20, "height_from" => 2]);
+		self::assertInstanceOf(\cinematic\model\SpiralModel::class, $model);
+		self::assertSame(6.0, $model->getRadius());
+		self::assertSame(20.0, $model->getEndRadius());
+		self::assertSame(2.0, $model->getHeight());
+		self::assertSame(12.0, $model->getEndHeight());
+		self::assertSame(\cinematic\model\SpiralModel::DEFAULT_DURATION, $model->getDuration());
+	}
+
+	public function testFixedAngleKeepsTheOtherDefault() : void{
+		$model = $this->factory->create("topdown", ["target" => [0, 64, 0], "yaw" => 90]);
+		self::assertInstanceOf(\cinematic\model\FixedAngleModel::class, $model);
+		self::assertSame(90.0, $model->getYaw());
+		self::assertGreaterThan(89.0, $model->getPitch());
+	}
+
 	public function testUnknownTypeListsValidTypes() : void{
 		$this->expectException(\InvalidArgumentException::class);
 		$this->expectExceptionMessage("orbit");

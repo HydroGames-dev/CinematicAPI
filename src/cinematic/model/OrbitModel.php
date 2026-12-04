@@ -47,6 +47,12 @@ class OrbitModel extends BaseModel{
 		return "orbit";
 	}
 
+	public function getRadius() : float{ return $this->radius; }
+
+	public function getHeight() : float{ return $this->height; }
+
+	public function getSpeed() : float{ return $this->speed; }
+
 	/** Distance from the centre in blocks. */
 	public function radius(float $radius) : static{
 		$this->radius = $radius;

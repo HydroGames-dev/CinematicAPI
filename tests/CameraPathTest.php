@@ -247,6 +247,17 @@ final class CameraPathTest extends TestCase{
 		self::assertEqualsWithDelta($path->getDuration(), $definition->getTotalTime(), 1e-9);
 	}
 
+	public function testPitchIsClamped() : void{
+		self::assertSame(90.0, Keyframe::fromArray(["position" => [0, 0, 0], "pitch" => 120])->getPitch());
+		self::assertSame(-90.0, (new Keyframe(Vector3::zero(), 0, -200))->getPitch());
+	}
+
+	public function testEmptyObjectIsAnEmptyPath() : void{
+		$path = CameraPath::fromJson("{}", "empty");
+		self::assertTrue($path->isEmpty());
+		self::assertSame(Interpolation::CATMULL_ROM, $path->getInterpolation(), "not read as a 1.x waypoint list");
+	}
+
 	public function testKeyframeFromArrayDefaults() : void{
 		$keyframe = Keyframe::fromArray(["position" => [1, 2, 3]]);
 		self::assertEqualsWithDelta(2.0, $keyframe->getDuration(), 1e-9);

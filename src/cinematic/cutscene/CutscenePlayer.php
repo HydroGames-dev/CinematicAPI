@@ -142,9 +142,17 @@ final class CutscenePlayer{
 		}
 	}
 
+	/**
+	 * Delays the next skip hint, so an action bar message sent by the cutscene stays visible.
+	 */
+	public function holdSkipHint(float $seconds) : void{
+		//the hint is refreshed when the timer reaches 2 seconds
+		$this->hintTimer = min($this->hintTimer, 2.0 - $seconds);
+	}
+
 	private function showSkipHint() : void{
 		$hint = $this->cutscene->getSkipHint();
-		if($hint !== null && $this->cutscene->isSkippable()){
+		if($hint !== null && $hint !== "" && $this->cutscene->isSkippable()){
 			$this->viewer->sendActionBarMessage($hint);
 		}
 	}

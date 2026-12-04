@@ -172,16 +172,16 @@ export const MODELS = [
 		intrinsicDuration: 10,
 		params: [
 			...ORBIT_PARAMS.filter((x) => x.key !== 'radius' && x.key !== 'height'),
-			{ key: 'radius_from', type: 'float', default: 6.0, help: 'Start radius. If only radius_to is set, ModelFactory uses 3' },
+			{ key: 'radius_from', type: 'float', default: 6.0, help: 'Start radius' },
 			{ key: 'radius_to', type: 'float', default: 12.0, help: 'End radius' },
-			{ key: 'height_from', type: 'float', default: 3.0, help: 'Start height. If only height_to is set, ModelFactory uses 1' },
+			{ key: 'height_from', type: 'float', default: 3.0, help: 'Start height' },
 			{ key: 'height_to', type: 'float', default: 12.0, help: 'End height' },
 			{ key: 'ease', type: 'ease', default: 'in_out_sine', help: 'Easing of the radius/height change' },
 		],
 		php(p, c) {
 			const calls = orbitCalls(p, c);
-			if (p.radius_from != null || p.radius_to != null) calls.push(['radiusRange', c.float(p.radius_from ?? 3.0), c.float(p.radius_to ?? 12.0)]);
-			if (p.height_from != null || p.height_to != null) calls.push(['heightRange', c.float(p.height_from ?? 1.0), c.float(p.height_to ?? 12.0)]);
+			if (p.radius_from != null || p.radius_to != null) calls.push(['radiusRange', c.float(p.radius_from ?? 6.0), c.float(p.radius_to ?? 12.0)]);
+			if (p.height_from != null || p.height_to != null) calls.push(['heightRange', c.float(p.height_from ?? 3.0), c.float(p.height_to ?? 12.0)]);
 			if (p.ease != null) calls.push(['ease', c.ease(p.ease)]);
 			return { expr: `${c.use('cinematic\\model\\SpiralModel')}::around(${c.anchor(p.center)})`, calls };
 		},
@@ -343,6 +343,34 @@ function orbitCalls(p, c) {
 
 for (const model of MODELS) model.commonParams ??= COMMON_PARAMS;
 
+/**
+ * ModelAction::expectedDuration(): the "duration" parameter, otherwise the model's own length (dolly/crane 5 s,
+ * spiral 10 s, revolutions, a non-looping path) when it can be created without a viewer; 0 otherwise.
+ */
+function modelEventDuration(d, resolvePath) {
+	const p = d.params ?? {};
+	if (p.duration != null) return Json.float(p.duration, 'duration');
+	const spec = findModel(d.model);
+	if (!spec) return 0;
+	for (const param of spec.params) {
+		const value = p[param.key];
+		// entity references (and positions that default to the viewer) cannot be resolved before playing
+		if (param.type === 'anchor' && (typeof value === 'string' || (value == null && !param.optional))) return 0;
+		if (param.type === 'vector' && value == null && (param.required || param.fallback === 'viewer eyes')) return 0;
+	}
+	if (spec.type === 'path') {
+		const path = resolvePath?.(p.path ?? p.name);
+		if (!path) return 0;
+		const loop = p.loop != null ? Json.bool(p.loop, 'loop') : path.loop;
+		return loop ? 0 : path.getDuration() / Math.max(0.01, Number(p.speed ?? 1));
+	}
+	if (p.revolutions != null) {
+		const speed = Number(p.speed ?? 20);
+		return speed === 0 ? 0 : Math.abs((360 * Json.float(p.revolutions, 'revolutions')) / speed);
+	}
+	return spec.intrinsicDuration ?? 0;
+}
+
 export function findModel(type) {
 	const lower = String(type ?? '').toLowerCase();
 	return MODELS.find((m) => m.type === lower || m.aliases.includes(lower)) ?? null;
@@ -427,7 +455,7 @@ export const EVENT_TYPES = {
 			const params = d.params == null ? {} : Json.array(d.params, 'params');
 			return { model: Json.string(d.model ?? null, 'model'), params: Array.isArray(params) && params.length === 0 ? {} : params };
 		},
-		duration: (d) => (d.params && d.params.duration != null ? Json.float(d.params.duration, 'duration') : 0),
+		duration: (d, resolvePath) => modelEventDuration(d, resolvePath),
 		summary: (d) => `${d.model}${d.params && d.params.duration != null ? ` · ${d.params.duration}s` : ''}`,
 	},
 	path: {

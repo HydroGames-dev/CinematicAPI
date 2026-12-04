@@ -24,12 +24,23 @@ use cinematic\math\CameraMath;
  */
 final class SpiralModel extends OrbitModel{
 
+	/** Used when no duration is set: the radius/height change needs an end. */
+	public const DEFAULT_DURATION = 10.0;
+
 	private float $endRadius = 12.0;
 	private float $endHeight = 12.0;
 	private Ease $ease = Ease::IN_OUT_SINE;
 
 	public function getName() : string{
 		return "spiral";
+	}
+
+	public function getEndRadius() : float{ return $this->endRadius; }
+
+	public function getEndHeight() : float{ return $this->endHeight; }
+
+	public function getDuration() : ?float{
+		return $this->duration ?? self::DEFAULT_DURATION;
 	}
 
 	public function radiusRange(float $from, float $to) : static{
@@ -52,7 +63,7 @@ final class SpiralModel extends OrbitModel{
 
 	protected function onStart(Camera $camera) : void{
 		if($this->duration === null){
-			$this->duration = 10.0;
+			$this->duration = self::DEFAULT_DURATION;
 		}
 		parent::onStart($camera);
 	}

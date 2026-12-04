@@ -31,7 +31,7 @@ By default, when a cutscene starts for a player:
 
 - their HUD is hidden (except the touch controls),
 - they are frozen (client movement is disabled with `setNoClientPredictions`),
-- they can **skip by sneaking**, and the skip hint *"§7Sneak to skip"* is shown in the action bar every 2 seconds,
+- they can **skip by sneaking**, and the skip hint *"§7Sneak to skip"* is shown in the action bar every 2 seconds (it waits 3 seconds after an `actionbar` event, so that text stays readable),
 - the events at time 0 run immediately.
 
 When it ends — finished, skipped or stopped — the camera is reset (`Camera::reset()`: model stopped, view returned, FOV, shake and HUD restored), the player is unfrozen, their invisibility is restored, they are teleported back to where they were when it started, the action bar is cleared, `onEnd` listeners run and `CutsceneEndEvent` is fired.
@@ -43,7 +43,7 @@ Starting a cutscene for a player who is already watching one stops the old one f
 | PHP | JSON (`settings`) | Default | Description |
 | --- | --- | --- | --- |
 | `skippable(bool $skippable = true)` | `skippable` | `true` | The viewer can skip by sneaking (or with `/cinematic skip`). |
-| `skipHint(?string $hint)` | `skipHint` | `"§7Sneak to skip"` | Action-bar hint for skippable cutscenes; `null` hides it. Placeholders are not replaced here. |
+| `skipHint(?string $hint)` | `skipHint` | `"§7Sneak to skip"` | Action-bar hint for skippable cutscenes; `null` or `""` hides it. Placeholders are not replaced here. |
 | `hideHud(bool $hide = true)` | `hideHud` | `true` | Hide the HUD while playing. |
 | `freeze(bool $freeze = true)` | `freeze` | `true` | Freeze the viewer while playing. |
 | `invisible(bool $invisible = true)` | `invisible` | `false` | Make the viewer invisible while playing (restored afterwards). |
@@ -60,7 +60,7 @@ Without `end()`, a cutscene lasts until its last action is over: the maximum of 
 | Action | Duration used |
 | --- | --- |
 | `camera` | the shot's ease time |
-| `model` | the `duration` parameter (or, in PHP, the model's `getDuration()` or the `$duration` argument) |
+| `model` | the `duration` parameter, otherwise the model's own length (dolly and crane 5 s, spiral 10 s, `revolutions`, a non-looping path's length). In PHP: the model's `getDuration()` or the `$duration` argument. Models that need the viewer (`"@self"`) cannot be measured in advance and count as 0. |
 | `path` | the path's duration ÷ speed |
 | `fade` | fadeIn + stay + fadeOut |
 | `shake`, `fov` | their duration |
@@ -185,7 +185,7 @@ Moves the camera to a shot (stops any running model or path).
 | Field | Default | Description |
 | --- | --- | --- |
 | `model` | **required** | [Model type](camera-models.md#model-reference) (`orbit`, `follow`, `dolly`…). |
-| `params` | `{}` | Model parameters; `params.duration` also counts for the cutscene length. Entities: `"@self"` is the viewer. |
+| `params` | `{}` | Model parameters; the model's duration also counts for the cutscene length. Entities: `"@self"` is the viewer. |
 
 ```json
 {"time": 2, "type": "model", "model": "orbit", "params": {"center": [0, 70, 0], "radius": 12, "height": 5, "speed": 20, "duration": 8}}

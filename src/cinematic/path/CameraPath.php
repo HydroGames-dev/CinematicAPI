@@ -563,7 +563,7 @@ final class CameraPath{
 	 */
 	public static function fromArray(array $data, string $fallbackName = "path") : self{
 		//1.x: a plain list of waypoints, played with straight lines
-		if(array_is_list($data)){
+		if($data !== [] && array_is_list($data)){
 			$path = new self($fallbackName);
 			$path->interpolation = Interpolation::LINEAR;
 			foreach($data as $index => $waypoint){

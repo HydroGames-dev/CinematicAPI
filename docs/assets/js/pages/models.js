@@ -167,8 +167,8 @@ function buildModel(type, p) {
 			let ease = 'in_out_sine';
 			const spiral = spec.type === 'spiral';
 			if (spiral) {
-				if (p.radius_from != null || p.radius_to != null) { radius = num(p, 'radius_from', 3.0); endRadius = num(p, 'radius_to', 12.0); }
-				if (p.height_from != null || p.height_to != null) { height = num(p, 'height_from', 1.0); endHeight = num(p, 'height_to', 12.0); }
+				if (p.radius_from != null || p.radius_to != null) { radius = num(p, 'radius_from', radius); endRadius = num(p, 'radius_to', 12.0); }
+				if (p.height_from != null || p.height_to != null) { height = num(p, 'height_from', height); endHeight = num(p, 'height_to', 12.0); }
 				if (p.ease != null) ease = Ease.fromString(p.ease);
 			}
 			let angle = 0;
@@ -793,8 +793,6 @@ function renderNotes() {
 	const notes = [];
 	if (spec.intrinsicDuration && p.duration == null) notes.push(`Stops by itself after ${spec.intrinsicDuration} s unless you set "duration".`);
 	if ((spec.type === 'orbit' || spec.type === 'spiral') && p.revolutions != null && p.duration != null) notes.push('"duration" is applied after "revolutions" and wins.');
-	if (spec.type === 'spiral' && p.radius_to != null && p.radius_from == null) notes.push('Only radius_to is set: ModelFactory starts the radius at 3 (not at 6).');
-	if (spec.type === 'spiral' && p.height_to != null && p.height_from == null) notes.push('Only height_to is set: ModelFactory starts the height at 1 (not at 3).');
 	if (spec.type === 'attach') notes.push('The client moves this camera itself: the preview only approximates its presets.');
 	if (spec.type === 'path') notes.push('The preview samples the path smoothly; "keyframe" and "spline" modes send fewer, longer transitions in game.');
 	if (spec.type === 'target' && p.position == null) notes.push('Without "position" the camera stays where your eyes were when the model started.');

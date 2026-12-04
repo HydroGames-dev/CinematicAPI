@@ -8,6 +8,7 @@ use cinematic\Cinematic;
 use cinematic\cutscene\CutscenePlayer;
 use cinematic\model\BaseModel;
 use cinematic\model\CameraModel;
+use cinematic\model\ModelFactory;
 use cinematic\model\SequenceModel;
 use cinematic\path\PathPlayback;
 use cinematic\util\Json;
@@ -45,8 +46,30 @@ final class ModelAction implements CutsceneAction{
 	 * @param mixed[] $params
 	 */
 	public static function fromType(string $type, array $params = []) : self{
-		$duration = isset($params["duration"]) ? Json::float($params["duration"], "duration") : 0.0;
+		$duration = isset($params["duration"]) ? Json::float($params["duration"], "duration") : self::expectedDuration($type, $params);
 		return new self(null, $type, $params, $duration);
+	}
+
+	/**
+	 * How long a model created from these parameters runs by default (dolly: 5 s, spiral: 10 s, revolutions,
+	 * path length...). 0 when it runs until stopped or cannot be created without a viewer.
+	 *
+	 * @param mixed[] $params
+	 */
+	private static function expectedDuration(string $type, array $params) : float{
+		try{
+			$factory = Cinematic::isEnabled() ? Cinematic::models() : new ModelFactory();
+			$model = $factory->create($type, $params);
+		}catch(\Throwable){
+			//e.g. "@self" references, which need a viewer
+			return 0.0;
+		}
+		$duration = match(true){
+			$model instanceof BaseModel => $model->getDuration(),
+			$model instanceof PathPlayback => $model->getExpectedDuration(),
+			default => null
+		};
+		return $duration ?? 0.0;
 	}
 
 	public function getType() : string{
@@ -71,7 +94,8 @@ final class ModelAction implements CutsceneAction{
 		if($this->modelType === null){
 			throw new \LogicException("Model actions created from a PHP closure cannot be saved to JSON");
 		}
-		return ["model" => $this->modelType, "params" => $this->params];
+		//an empty object, not [], so the JSON stays an object
+		return ["model" => $this->modelType, "params" => $this->params === [] ? new \stdClass() : $this->params];
 	}
 
 	/**

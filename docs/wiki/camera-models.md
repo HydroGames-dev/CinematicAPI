@@ -260,8 +260,8 @@ $camera->play(
 
 | Parameter | Default |
 | --- | --- |
-| `radius_from`, `radius_to` | 3 and 12 when at least one of them is given |
-| `height_from`, `height_to` | 1 and 12 when at least one of them is given |
+| `radius_from`, `radius_to` | a missing end keeps the default: `radius` (6) and 12 |
+| `height_from`, `height_to` | a missing end keeps the default: `height` (3) and 12 |
 | `ease` | `in_out_sine` |
 
 ```

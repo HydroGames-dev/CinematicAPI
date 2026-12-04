@@ -16,6 +16,9 @@ final class TextAction implements CutsceneAction{
 	public const TITLE = "title";
 	public const MESSAGE = "message";
 	public const ACTIONBAR = "actionbar";
+
+	/** Seconds an action bar message stays before the skip hint is shown again. */
+	private const ACTIONBAR_HOLD = 3.0;
 	public const TIP = "tip";
 	public const POPUP = "popup";
 
@@ -59,6 +62,10 @@ final class TextAction implements CutsceneAction{
 	public function execute(CutscenePlayer $playback) : void{
 		$player = $playback->getViewer();
 		$text = Placeholders::apply($this->text, $player);
+		if($this->kind === self::ACTIONBAR){
+			//keep the skip hint from replacing this text right away
+			$playback->holdSkipHint(self::ACTIONBAR_HOLD);
+		}
 		match($this->kind){
 			self::TITLE => $player->sendTitle($text, Placeholders::apply($this->subtitle, $player), (int) ($this->fadeIn * 20), (int) ($this->stay * 20), (int) ($this->fadeOut * 20)),
 			self::MESSAGE => $player->sendMessage($text),

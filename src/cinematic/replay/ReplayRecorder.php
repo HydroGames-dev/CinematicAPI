@@ -296,7 +296,11 @@ final class ReplayRecorder{
 	 */
 	public function mark(string $label, array $data = []) : self{
 		if($this->recording && $this->replay !== null){
-			$this->replay->frame($this->tick)->addEvent(["type" => ReplayFrame::EVENT_MARKER, "label" => $label, "data" => $data]);
+			$event = ["type" => ReplayFrame::EVENT_MARKER, "label" => $label];
+			if($data !== []){
+				$event["data"] = $data;
+			}
+			$this->replay->frame($this->tick)->addEvent($event);
 		}
 		return $this;
 	}

@@ -39,6 +39,7 @@ final class Keyframe{
 		private string $label = ""
 	){
 		$this->position = $position->asVector3();
+		$this->pitch = CameraMath::clampPitch($pitch);
 		$this->duration = max(0.0, $duration);
 		$this->hold = max(0.0, $hold);
 	}

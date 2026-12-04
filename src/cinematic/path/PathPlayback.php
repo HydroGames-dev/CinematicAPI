@@ -176,8 +176,13 @@ final class PathPlayback implements CameraModel{
 		return $this;
 	}
 
-	private function isLooping() : bool{
+	public function isLooping() : bool{
 		return $this->loop ?? $this->path->isLooping();
+	}
+
+	/** How long one playback takes at the current speed, in seconds; null when it loops forever. */
+	public function getExpectedDuration() : ?float{
+		return $this->isLooping() ? null : $this->path->getDuration() / $this->speed;
 	}
 
 	private function departureTime(int $index) : float{

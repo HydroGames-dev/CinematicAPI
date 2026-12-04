@@ -184,10 +184,10 @@ final class ModelFactory{
 			$model = SpiralModel::around($p->anchor("center"));
 			self::configureOrbit($model, $p);
 			if($p->has("radius_from") || $p->has("radius_to")){
-				$model->radiusRange($p->float("radius_from", 3.0), $p->float("radius_to", 12.0));
+				$model->radiusRange($p->float("radius_from", $model->getRadius()), $p->float("radius_to", $model->getEndRadius()));
 			}
 			if($p->has("height_from") || $p->has("height_to")){
-				$model->heightRange($p->float("height_from", 1.0), $p->float("height_to", 12.0));
+				$model->heightRange($p->float("height_from", $model->getHeight()), $p->float("height_to", $model->getEndHeight()));
 			}
 			if($p->has("ease")){
 				$model->ease($p->ease("ease", Ease::IN_OUT_SINE));
