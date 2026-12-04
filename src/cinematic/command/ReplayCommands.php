@@ -9,6 +9,7 @@ use cinematic\path\PathManager;
 use cinematic\replay\ReplayManager;
 use cinematic\replay\ReplayPlayer;
 use pocketmine\command\CommandSender;
+use pocketmine\permission\PermissionManager;
 use pocketmine\utils\TextFormat;
 use function array_slice;
 use function count;
@@ -35,6 +36,8 @@ final class ReplayCommands{
 	public static function register(CinematicCommand $command, Loader $plugin) : void{
 		$replays = $plugin->getReplayManager();
 		$paths = $plugin->getPathManager();
+
+		PermissionManager::getInstance()->getPermission(self::PERMISSION)?->addChild(self::WATCH_PERMISSION, true);
 
 		$command->addSubCommand(new SubCommand(
 			"replay",

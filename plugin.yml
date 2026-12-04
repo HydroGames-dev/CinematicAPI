@@ -27,9 +27,7 @@ permissions:
     description: "Play and manage cutscenes"
   cinematic.command.replay:
     default: op
-    description: "Record, delete and convert replays"
-    children:
-      cinematic.command.replay.watch: true
+    description: "Record, delete and convert replays (also grants cinematic.command.replay.watch)"
   cinematic.command.replay.watch:
     default: op
     description: "Watch replays and control playback"
