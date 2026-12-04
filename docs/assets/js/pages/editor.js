@@ -742,7 +742,6 @@ const refreshSettings = () => settings.refresh();
 			el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
 				const speed = Number(speedInput.value);
 				if (!(speed > 0)) return toast('Enter a speed above 0', 'error');
-				if (path.interpolation === Interpolation.STEP) toast('Step paths have no length: every segment becomes 0 s (same as the plugin)', 'error');
 				path.setSpeed(speed);
 				changed();
 			} }, 'Apply')),
@@ -780,7 +779,6 @@ const refreshSettings = () => settings.refresh();
 			path.keyframes = reversed.keyframes;
 			selected = selected >= 0 ? path.keyframes.length - 1 - selected : -1;
 			changed();
-			if (path.loop) toast('Note: for looping paths the plugin keeps the old last keyframe\'s duration on the new first keyframe', 'info', 5000);
 		} }, 'Reverse'),
 		el('button', { class: 'btn btn-sm', type: 'button', onclick: openGenerator }, 'Generate…'),
 		el('button', { class: 'btn btn-sm btn-danger', type: 'button', onclick: async () => {

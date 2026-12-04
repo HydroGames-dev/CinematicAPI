@@ -88,7 +88,7 @@ const ORBIT_PARAMS = [
 	{ key: 'radius', type: 'float', default: 6.0, help: 'Distance from the center in blocks' },
 	{ key: 'height', type: 'float', default: 3.0, help: 'Height above the center in blocks' },
 	{ key: 'speed', type: 'float', default: 20.0, help: 'Degrees per second: positive = clockwise seen from above (north at the top), negative = counter-clockwise' },
-	{ key: 'clockwise', type: 'bool', default: null, help: 'Forces the direction (sign of the speed)' },
+	{ key: 'clockwise', type: 'bool', default: null, help: 'Forces the direction, keeping the speed: true = clockwise seen from above (positive speed), false = counter-clockwise' },
 	{ key: 'look_offset', type: 'float', default: 0.0, help: 'Look this much above the center (e.g. 1.5 for a head)' },
 	{ key: 'revolutions', type: 'float', default: null, help: 'Stop after this many turns (sets the duration)' },
 	{ key: 'start_angle', type: 'float', default: null, help: '0 = south, 90 = west, 180 = north, 270 = east. Empty = start behind the current camera' },

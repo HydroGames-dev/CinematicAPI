@@ -92,7 +92,13 @@ export const Json = {
 	},
 	bool(value, field = 'value') {
 		if (typeof value === 'boolean') return value;
-		if (value === 1 || value === 0 || value === 'true' || value === 'false') return value === 1 || value === 'true';
+		if (value === 1 || value === 0) return value === 1; // JSON 1.0 / 0.0 decode to the same numbers
+		if (typeof value === 'string') {
+			switch (value.trim().toLowerCase()) {
+				case 'true': case 'yes': case 'on': case '1': return true;
+				case 'false': case 'no': case 'off': case '0': return false;
+			}
+		}
 		throw new Error(`"${field}" must be true or false`);
 	},
 	array(value, field = 'value') {
@@ -709,8 +715,9 @@ export class CameraPath {
 	}
 
 	/** Approximate length (blocks) of the segment leaving keyframe `index`. */
+	/** Approximate length of the segment leaving keyframe `index` (straight distance for step paths). */
 	getSegmentLength(index, resolution = 16) {
-		if (!this.hasSegment(index) || this.interpolation === Interpolation.STEP) return 0.0;
+		if (!this.hasSegment(index)) return 0.0;
 		const to = (index + 1) % this.keyframes.length;
 		let length = 0.0;
 		let previous = this.interpolatePosition(index, to, 0.0);
@@ -767,6 +774,11 @@ export class CameraPath {
 			const source = old[n - k];
 			reversed[k].setDuration(source.duration);
 			reversed[k].ease = source.ease;
+		}
+		if (n > 0) {
+			// the closing segment of a loop (last -> first) is the original closing segment, travelled backwards
+			reversed[0].setDuration(old[0].duration);
+			reversed[0].ease = old[0].ease;
 		}
 		copy.keyframes = reversed;
 		return copy;
