@@ -35,7 +35,12 @@ export function el(tag, attrs = {}, ...children) {
 		if (key === 'class') node.className = value;
 		else if (key === 'html') node.innerHTML = value;
 		else if (key === 'text') node.textContent = value;
-		else if (key === 'style' && typeof value === 'object') Object.assign(node.style, value);
+		else if (key === 'style' && typeof value === 'object') {
+			for (const [property, v] of Object.entries(value)) {
+				if (property.startsWith('--')) node.style.setProperty(property, v);
+				else node.style[property] = v;
+			}
+		}
 		else if (key === 'dataset') Object.assign(node.dataset, value);
 		else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2), value);
 		else if (value === true) node.setAttribute(key, '');
@@ -60,6 +65,13 @@ export function fmt(value, digits = 2) {
 	if (value === null || value === undefined || Number.isNaN(value)) return '';
 	const n = Number(value);
 	return String(Math.round(n * 10 ** digits) / 10 ** digits);
+}
+
+/** m:ss.cc clock for timelines. */
+export function clock(seconds) {
+	const m = Math.floor(Math.max(0, seconds) / 60);
+	const s = Math.max(0, seconds) - m * 60;
+	return `${m}:${s.toFixed(2).padStart(5, '0')}`;
 }
 
 export function debounce(fn, ms = 200) {
@@ -507,6 +519,40 @@ export function confirmDialog(title, message, confirmLabel = 'OK') {
 			onClose: () => { if (!answered) resolve(false); },
 		});
 	});
+}
+
+/** Asks for a line of text. Resolves with the trimmed text, or null when cancelled. */
+export function promptDialog(title, label, value = '', { confirmLabel = 'OK', help = null, validate = null } = {}) {
+	return new Promise((resolve) => {
+		let answered = false;
+		const input = el('input', { type: 'text', value, spellcheck: 'false', autocomplete: 'off' });
+		const error = el('p', { class: 'warn-text small', role: 'alert' });
+		const submit = () => {
+			const text = input.value.trim();
+			const problem = validate?.(text) ?? (text === '' ? 'Enter a value.' : null);
+			if (problem) { error.textContent = problem; input.focus(); return false; }
+			answered = true;
+			resolve(text);
+			return true;
+		};
+		const dialog = modal(title, el('div', { class: 'field' }, el('label', {}, label, input), help ? el('div', { class: 'field-help' }, help) : null, error), {
+			actions: [{ label: confirmLabel, primary: true, run: submit }],
+			onClose: () => { if (!answered) resolve(null); },
+		});
+		input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && submit()) dialog.close(); });
+		input.select();
+	});
+}
+
+/** Shows a share link with a copy button. */
+export function shareDialog(url, description) {
+	const input = el('input', { type: 'text', value: url, readonly: true, 'aria-label': 'Share link' });
+	const body = el('div', { class: 'stack' },
+		el('p', {}, description),
+		input,
+		url.length > 8000 ? el('p', { class: 'warn-text small' }, `This link is long (${url.length} characters). Some chat apps cut long links; export the JSON instead if it does not work.`) : null);
+	modal('Share link', body, { actions: [{ label: 'Copy link', primary: true, run: () => copyText(url, 'Link copied') }] });
+	input.select();
 }
 
 /** Lists library items of a kind with load/delete buttons. */

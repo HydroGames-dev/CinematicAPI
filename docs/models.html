@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Model Builder · CinematicAPI</title>
+	<meta name="description" content="Configure CinematicAPI camera models (orbit, follow, dolly, top-down...), preview them in 3D and copy the PHP, command or cutscene JSON.">
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="assets/css/main.css">
+	<link rel="stylesheet" href="assets/css/pages.css">
+	<script>
+		(function () { try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+	</script>
+	<script type="importmap">
+		{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+	</script>
+	<script type="module" src="assets/js/pages/models.js"></script>
+</head>
+<body class="app">
+	<header id="site-header" class="site-header"></header>
+	<main id="main" class="app-main" tabindex="-1">
+		<div class="app-bar">
+			<h1>Model Builder</h1>
+			<div class="toolbar" role="toolbar" aria-label="Model">
+				<button class="btn btn-sm" type="button" id="btn-reset" title="Forget the parameters of this model">Reset</button>
+				<button class="btn btn-sm" type="button" id="btn-library">Library…</button>
+				<button class="btn btn-sm" type="button" id="btn-save">Save to library</button>
+				<span class="sep" aria-hidden="true"></span>
+				<button class="btn btn-sm" type="button" id="btn-share">Share link</button>
+			</div>
+			<div class="spacer"></div>
+			<div id="model-stats" class="muted small mono" aria-live="polite"></div>
+		</div>
+
+		<div class="app-body editor-layout models-layout">
+			<aside class="panel panel-left" aria-label="Camera models">
+				<div class="panel-head">
+					<h2 id="models-heading">Camera models</h2>
+				</div>
+				<div class="panel-body flush">
+					<ul id="model-list" class="item-list" aria-labelledby="models-heading"></ul>
+					<details class="disclosure">
+						<summary>Preview world</summary>
+						<div class="disclosure-body" id="world-settings"></div>
+					</details>
+				</div>
+			</aside>
+
+			<section class="panel panel-center" aria-label="3D preview and timeline">
+				<div class="viewport" id="viewport">
+					<div class="viewport-overlay top-left">
+						<label class="overlay-chip inline-field" title="How the simulated players move">Players
+							<select id="motion">
+								<option value="walk">walk around</option>
+								<option value="still">stand still</option>
+							</select>
+						</label>
+						<button class="btn btn-sm" type="button" id="btn-frame" title="Frame the scene (F)">Frame</button>
+					</div>
+					<div class="viewport-overlay top-right">
+						<button class="btn btn-sm" type="button" id="btn-look" aria-pressed="false" title="See the scene through the model camera (V)">👁 Look through</button>
+						<button class="btn btn-sm" type="button" id="btn-pip" aria-pressed="true" title="Show the camera preview window (P)">Preview</button>
+					</div>
+					<div class="viewport-overlay bottom-left hint-bar overlay-chip" id="hint"></div>
+					<div class="viewport-message" id="sim-error" role="status" hidden></div>
+					<div class="pip-frame" id="pip" aria-hidden="true"><span class="pip-label">Camera view</span></div>
+				</div>
+				<div class="timeline" role="group" aria-label="Playback">
+					<button class="btn btn-sm" type="button" id="btn-start" aria-label="Back to start (Home)" title="Back to start (Home)">⏮</button>
+					<button class="btn btn-sm btn-primary" type="button" id="btn-play" aria-label="Play (Space)" title="Play / pause (Space)">▶ Play</button>
+					<span class="time" id="time-label">0:00.00 / 0:00.00</span>
+					<div class="scrubber">
+						<div class="ticks" id="ticks" aria-hidden="true"></div>
+						<input type="range" id="scrub" min="0" max="1" step="0.01" value="0" aria-label="Playback time in seconds">
+					</div>
+					<label class="inline-field">Speed
+						<select id="speed">
+							<option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+						</select>
+					</label>
+					<label class="check small"><input type="checkbox" id="repeat" checked> Repeat</label>
+				</div>
+			</section>
+
+			<aside class="panel panel-right" aria-label="Model parameters and output">
+				<div class="panel-head">
+					<h2 id="model-title" class="mono">orbit</h2>
+					<span class="muted small" id="model-class"></span>
+				</div>
+				<div class="panel-body">
+					<p id="model-description" class="model-description"></p>
+					<div id="model-notes"></div>
+					<div id="params" class="form-grid single"></div>
+					<details class="disclosure inline" id="common-box">
+						<summary>Common options</summary>
+						<div class="disclosure-body form-grid single" id="common-params"></div>
+					</details>
+					<h2 class="section-title">Use it</h2>
+					<div id="output"></div>
+				</div>
+			</aside>
+		</div>
+	</main>
+</body>
+</html>

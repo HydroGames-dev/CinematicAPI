@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Replay Viewer · CinematicAPI</title>
+	<meta name="description" content="Open CinematicAPI .replay recordings in the browser: watch actors move in 3D, jump to markers, read the chat and turn a movement into a camera path.">
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="assets/css/main.css">
+	<link rel="stylesheet" href="assets/css/pages.css">
+	<script>
+		(function () { try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+	</script>
+	<script type="importmap">
+		{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+	</script>
+	<script type="module" src="assets/js/pages/replay.js"></script>
+</head>
+<body class="app">
+	<header id="site-header" class="site-header"></header>
+	<main id="main" class="app-main" tabindex="-1">
+		<div class="app-bar">
+			<h1>Replay Viewer</h1>
+			<div class="toolbar" role="toolbar" aria-label="Replay file">
+				<button class="btn btn-sm btn-primary" type="button" id="btn-open" title="Open a .replay file from plugin_data/CinematicAPI/replays (or drop it on the page)">Open .replay…</button>
+				<button class="btn btn-sm" type="button" id="btn-demo">Demo replay</button>
+			</div>
+			<div class="spacer"></div>
+			<div id="replay-stats" class="muted small mono" aria-live="polite"></div>
+		</div>
+
+		<div class="app-body editor-layout replay-layout">
+			<aside class="panel panel-left" aria-label="Replay information and actors">
+				<div class="panel-head"><h2 id="actors-heading">Actors</h2><span class="muted small" id="actor-count"></span></div>
+				<div class="panel-body flush">
+					<ul id="actor-list" class="item-list" aria-labelledby="actors-heading"></ul>
+					<details class="disclosure" open>
+						<summary>Markers</summary>
+						<div class="disclosure-body" id="markers"></div>
+					</details>
+					<details class="disclosure">
+						<summary>Recording</summary>
+						<div class="disclosure-body" id="info"></div>
+					</details>
+					<details class="disclosure">
+						<summary>View</summary>
+						<div class="disclosure-body" id="view-settings"></div>
+					</details>
+				</div>
+			</aside>
+
+			<section class="panel panel-center" aria-label="3D view and timeline">
+				<div class="viewport" id="viewport">
+					<div class="viewport-overlay top-left">
+						<button class="btn btn-sm" type="button" id="btn-frame" title="Frame everything (F)">Frame</button>
+						<label class="overlay-chip inline-field">Camera
+							<select id="cam-mode" aria-label="Camera mode">
+								<option value="free">free</option>
+								<option value="follow">follow actor</option>
+								<option value="pov">actor's eyes</option>
+							</select>
+						</label>
+					</div>
+					<div class="viewport-overlay bottom-left hint-bar overlay-chip" id="hint"></div>
+					<div class="viewport-message" id="empty-message" role="status">
+						<p><strong>Open a replay</strong> recorded with <code>/cinematic replay record</code> (the <code>.replay</code> files in <code>plugin_data/CinematicAPI/replays</code>), drop one here, or load the demo.</p>
+						<p class="muted small">Nothing is uploaded: the file is read in your browser.</p>
+					</div>
+					<div class="replay-chat" id="replay-chat" aria-live="polite"></div>
+					<div class="replay-tip mc-text" id="replay-tip"></div>
+				</div>
+				<div class="timeline" role="group" aria-label="Playback">
+					<button class="btn btn-sm" type="button" id="btn-start" aria-label="Back to start (Home)" title="Back to start (Home)">⏮</button>
+					<button class="btn btn-sm btn-primary" type="button" id="btn-play" aria-label="Play (Space)" title="Play / pause (Space)">▶ Play</button>
+					<span class="time" id="time-label">0:00.00 / 0:00.00</span>
+					<div class="scrubber">
+						<div class="ticks" id="ticks" aria-hidden="true"></div>
+						<input type="range" id="scrub" min="0" max="1" step="0.05" value="0" aria-label="Replay time in seconds">
+					</div>
+					<label class="inline-field">Speed
+						<select id="speed">
+							<option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option>
+						</select>
+					</label>
+					<label class="check small"><input type="checkbox" id="repeat"> Repeat</label>
+				</div>
+			</section>
+
+			<aside class="panel panel-right" aria-label="Events and camera path export">
+				<div class="panel-head"><h2 id="events-heading">Events</h2><span class="muted small" id="event-count"></span></div>
+				<div class="panel-body">
+					<ol id="event-list" class="event-list" aria-labelledby="events-heading"></ol>
+					<h2 class="section-title">Turn into a camera path</h2>
+					<p class="muted small">Like <code>/cinematic replay topath</code>: the actor's movement becomes a smooth (Catmull-Rom) path at eye height.</p>
+					<div id="topath-form" class="form-grid single"></div>
+					<div id="topath-output"></div>
+				</div>
+			</aside>
+		</div>
+	</main>
+</body>
+</html>

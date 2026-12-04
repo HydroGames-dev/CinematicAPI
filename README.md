@@ -87,14 +87,14 @@ Full reference: [Commands & Permissions](docs/wiki/commands-and-permissions.md).
 
 | Tool | |
 | --- | --- |
-| [Path editor](https://hydrogames-dev.github.io/CinematicAPI/editor.html) | Build and preview camera paths in 3D |
-| [Cutscene builder](https://hydrogames-dev.github.io/CinematicAPI/cutscene.html) | Lay out cutscene timelines |
-| [Model generator](https://hydrogames-dev.github.io/CinematicAPI/models.html) | Camera model commands, PHP and JSON |
+| [Path editor](https://hydrogames-dev.github.io/CinematicAPI/editor.html) | Build and preview camera paths in 3D, export JSON, PHP or commands |
+| [Cutscene builder](https://hydrogames-dev.github.io/CinematicAPI/cutscene.html) | Lay out cutscene timelines with a simulated game screen |
+| [Model builder](https://hydrogames-dev.github.io/CinematicAPI/models.html) | Simulate the 15 camera models in 3D; get commands, PHP and JSON |
 | [Easing previewer](https://hydrogames-dev.github.io/CinematicAPI/easing.html) | Compare the ease curves |
 | [Preset generator](https://hydrogames-dev.github.io/CinematicAPI/presets.html) | `config.yml` and PHP presets |
-| [Replay viewer](https://hydrogames-dev.github.io/CinematicAPI/replay.html) | Inspect `.replay` files, turn runs into paths |
+| [Replay viewer](https://hydrogames-dev.github.io/CinematicAPI/replay.html) | Play `.replay` files in 3D, turn runs into paths |
 | [Command reference](https://hydrogames-dev.github.io/CinematicAPI/commands.html) | Browse and build `/cinematic` commands |
-| [Plugin generator](https://hydrogames-dev.github.io/CinematicAPI/plugin.html) | Start a plugin that uses CinematicAPI |
+| [Plugin generator](https://hydrogames-dev.github.io/CinematicAPI/plugin.html) | Turn your paths and cutscenes into a ready-to-load `.phar` plugin, no PHP needed |
 | [Wiki](https://hydrogames-dev.github.io/CinematicAPI/wiki.html) | The documentation below, on the website |
 
 ## Documentation

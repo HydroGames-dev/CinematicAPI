@@ -11,10 +11,12 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
-	Ease, EASES, CameraMath, CameraPath, Keyframe, PathGenerator, Interpolation, PlaybackMode, Replay, Colors, phpRound, vec,
+	Ease, EASES, CameraMath, CameraPath, Keyframe, PathGenerator, Interpolation, PlaybackMode, Replay, Colors, Json, phpRound, vec,
 } from '../assets/js/cinematic.js';
-import { Cutscene, MODELS, findModel } from '../assets/js/catalog.js';
+import { Cutscene, MODELS, HUD_ELEMENTS, findModel } from '../assets/js/catalog.js';
 import { pathToPhp, cutsceneToPhp, modelToPhp, modelToCommand, phpString } from '../assets/js/codegen.js';
+import { sha256 } from '../assets/js/phar.js';
+import { pluginYml, mainPhp, validate as validatePlugin } from '../assets/js/plugingen.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 let failures = 0;
@@ -150,6 +152,20 @@ ok(rev.keyframes[1].ease === 'in_out_sine', 'reversed keeps the segment ease');
 near(rev.keyframes[2].duration, 2, 'reversed segment b->a takes 2s');
 near(rev.getDuration(), path.getDuration(), 'reversed duration');
 
+// CameraPathTest::testReversedLoopKeepsSegmentTimings
+const loopPath = CameraPath.create('loop').setInterpolation(Interpolation.LINEAR).setLoop(true)
+	.point(vec(0, 0, 0), 0, 0, 4.0).point(vec(10, 0, 0), 0, 0, 1.0).point(vec(10, 0, 10), 0, 0, 2.0);
+const loopReversed = loopPath.reversed();
+near(loopReversed.getDuration(), loopPath.getDuration(), 'reversed loop keeps the total duration');
+ok(JSON.stringify(loopReversed.getKeyframeTimes()) === '[0,2,3]', `reversed loop keyframe times: ${loopReversed.getKeyframeTimes()}`);
+near(loopReversed.keyframes[0].duration, 4, 'reversed loop keeps the closing segment');
+
+// CameraPathTest::testStepPathsHaveALength
+const stepPath = CameraPath.create('cuts').setInterpolation(Interpolation.STEP).point(vec(0, 0, 0), 0, 0, 0).point(vec(0, 0, 10), 0, 0, 1.0);
+near(stepPath.getLength(), 10, 'step paths have a length');
+stepPath.setSpeed(5);
+near(stepPath.getDuration(), 2, 'setSpeed on step paths');
+
 // translate
 const moved = path.copy().translate(vec(1, 2, 3));
 nearVec(moved.keyframes[0].position, vec(1, 72, 3), 'translate');
@@ -244,6 +260,50 @@ ok(modelToPhp('orbit', { center: [0, 80, 0], radius: 12 }).includes('OrbitModel:
 ok(modelToCommand('orbit', { center: [0, 80, 0], radius: 12, clockwise: true }).command === '/cinematic model orbit center=0,80,0 radius=12 clockwise=true', 'model command');
 ok(phpString('a"$b\\') === '"a\\"\\$b\\\\"', 'PHP string escaping');
 ok(MODELS.length === 15 && findModel('helix').type === 'spiral', 'model catalog');
+ok(modelToPhp('topdown', { pitch: 80 }).includes('->angle(180.0, 80.0)'), 'fixed-angle models keep their default yaw');
+ok(modelToPhp('isometric', { yaw: 45 }).includes('->angle(45.0, 35.264)'), 'fixed-angle models keep their default pitch');
+ok(modelToPhp('fixed', { position: [0, 70, 0], yaw: 90 }).includes('->rotation(90.0, $player->getLocation()->pitch)'), 'fixed model keeps the viewer pitch');
+
+// --- Json.php ---------------------------------------------------------------------------------------------------------
+for (const [input, expected] of [[true, true], [false, false], [1, true], [0, false], [1.0, true], ['yes', true], [' On ', true], ['1', true], ['TRUE', true], ['no', false], ['off', false], ['0', false], ['false', false]]) {
+	ok(Json.bool(input) === expected, `Json.bool(${JSON.stringify(input)}) = ${expected}`);
+}
+for (const input of ['maybe', 2, null, [], '']) {
+	let rejected = false;
+	try { Json.bool(input, 'flag'); } catch (e) { rejected = e.message === '"flag" must be true or false'; }
+	ok(rejected, `Json.bool rejects ${JSON.stringify(input)}`);
+}
+
+// --- HUD (pocketmine\network\mcpe\protocol\types\hud\HudElement cases, lower-cased like Hud::names()) -----------
+ok(HUD_ELEMENTS.join(',') === 'paper_doll,armor,tooltips,touch_controls,crosshair,hotbar,health,xp,food,air_bubbles,horse_health,status_effects,item_text', 'HUD element names');
+{
+	const hud = Cutscene.fromArray({ events: [{ time: 0, type: 'hud', visible: false, elements: ['XP', 'air-bubbles', 'item text'] }] });
+	ok(cutsceneToPhp(hud).includes('[HudElement::XP, HudElement::AIR_BUBBLES, HudElement::ITEM_TEXT]'), 'HUD elements in PHP');
+	let rejected = false;
+	try { Cutscene.fromArray({ events: [{ time: 0, type: 'hud', elements: ['hunger'] }] }); } catch (e) { rejected = /Unknown HUD element "hunger"/.test(e.message); }
+	ok(rejected, 'unknown HUD element rejected');
+}
+
+// --- Plugin generator -----------------------------------------------------------------------------------------------
+{
+	const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+	ok(hex(sha256(new TextEncoder().encode('abc'))) === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', 'SHA-256("abc")');
+	ok(hex(sha256(new Uint8Array(0))) === 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'SHA-256("")');
+	const path = CameraPath.create('intro_path');
+	path.point(vec(0, 70, 0), 0, 0, 0, 'linear').point(vec(5, 70, 5), 90, 0, 3, 'linear');
+	const config = {
+		name: 'MyCams', version: '1.0.0', author: 'Some One', namespace: '', description: '',
+		assets: [{ kind: 'path', name: 'intro_path', data: path.toArray() }],
+		triggers: [{ type: 'command', asset: 'path:intro_path', command: 'intro', permission: 'true', others: true, othersPermission: 'op', mode: 'smooth' }],
+	};
+	ok(validatePlugin(config).length === 0, 'plugin config valid');
+	const yml = pluginYml(config);
+	ok(yml.includes('main: someone\\mycams\\Main') && yml.includes('depend: [CinematicAPI]') && yml.includes('permission: mycams.command.intro'), 'plugin.yml');
+	const php = mainPhp(config);
+	ok(php.includes('namespace someone\\mycams;') && php.includes('$this->playPath("intro_path", $player, PlaybackMode::SMOOTH);') && !php.includes('Listener'), 'Main.php');
+	ok(validatePlugin({ ...config, namespace: 'pocketmine\\test' }).some((p) => p.level === 'error'), 'pocketmine namespace rejected');
+	ok(validatePlugin({ ...config, triggers: [{ ...config.triggers[0], command: 'Bad Command' }] }).some((p) => p.level === 'error'), 'bad command rejected');
+}
 
 console.log(`${checks - failures}/${checks} checks passed`);
 process.exit(failures === 0 ? 0 : 1);

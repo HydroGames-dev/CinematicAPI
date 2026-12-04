@@ -12,8 +12,8 @@ import { CameraPath, Ease, Json, Colors, ShakeType, PlaybackMode, phpRound, isVa
 
 /** pocketmine\network\mcpe\protocol\types\hud\HudElement, lower-cased like Hud::names(). */
 export const HUD_ELEMENTS = [
-	'paper_doll', 'armor', 'tool_tips', 'touch_controls', 'crosshair', 'hotbar', 'health',
-	'progress_bar', 'hunger', 'air_bubbles', 'horse_health', 'status_effects', 'item_text_popup',
+	'paper_doll', 'armor', 'tooltips', 'touch_controls', 'crosshair', 'hotbar', 'health',
+	'xp', 'food', 'air_bubbles', 'horse_health', 'status_effects', 'item_text',
 ];
 
 /** Placeholders.php */

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Cutscene Builder · CinematicAPI</title>
+	<meta name="description" content="Build CinematicAPI cutscenes on a timeline: camera shots, models, paths, fades, titles, sounds and commands. Export the JSON file or the PHP code.">
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="assets/css/main.css">
+	<link rel="stylesheet" href="assets/css/pages.css">
+	<script>
+		(function () { try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+	</script>
+	<script type="module" src="assets/js/pages/cutscene.js"></script>
+</head>
+<body class="app">
+	<header id="site-header" class="site-header"></header>
+	<main id="main" class="app-main" tabindex="-1">
+		<div class="app-bar">
+			<h1>Cutscene Builder</h1>
+			<div class="toolbar" role="toolbar" aria-label="Cutscene file">
+				<button class="btn btn-sm" type="button" id="btn-new">New</button>
+				<button class="btn btn-sm" type="button" id="btn-import" title="Open a cutscene .json file (or drop it on the page)">Import…</button>
+				<button class="btn btn-sm" type="button" id="btn-library">Library…</button>
+				<button class="btn btn-sm" type="button" id="btn-save">Save to library</button>
+				<span class="sep" aria-hidden="true"></span>
+				<button class="icon-btn sm" type="button" id="btn-undo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)">↶</button>
+				<button class="icon-btn sm" type="button" id="btn-redo" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)">↷</button>
+				<span class="sep" aria-hidden="true"></span>
+				<button class="btn btn-sm" type="button" id="btn-export">Export JSON</button>
+				<button class="btn btn-sm" type="button" id="btn-share">Share link</button>
+				<button class="btn btn-sm btn-primary" type="button" id="btn-plugin">Download plugin</button>
+				<button class="icon-btn sm" type="button" id="btn-help" aria-label="Help and keyboard shortcuts" title="Help and keyboard shortcuts">?</button>
+			</div>
+			<div class="spacer"></div>
+			<div id="cs-stats" class="muted small mono" aria-live="polite"></div>
+		</div>
+
+		<div class="app-body cutscene-layout">
+			<aside class="panel panel-left" aria-label="Events and settings">
+				<div class="panel-head"><h2 id="palette-heading">Add event</h2></div>
+				<div class="panel-body flush">
+					<div class="palette" id="palette" role="group" aria-labelledby="palette-heading"></div>
+					<details class="disclosure" open>
+						<summary>Cutscene settings</summary>
+						<div class="disclosure-body" id="settings"></div>
+					</details>
+					<details class="disclosure" id="problems-box">
+						<summary>Problems <span class="badge" id="problem-count">0</span></summary>
+						<div class="disclosure-body" id="problems"></div>
+					</details>
+				</div>
+			</aside>
+
+			<section class="panel panel-center cutscene-center" aria-label="Preview and timeline">
+				<div class="screen-wrap">
+					<div class="screen" id="screen" role="img" aria-label="Simulated game screen at the playhead">
+						<div class="screen-world" id="screen-world">
+							<div class="sky"></div><div class="sun"></div><div class="hills"></div><div class="ground"></div>
+							<div class="tower"></div><div class="tree" style="left:18%"></div><div class="tree" style="left:74%;top:52%"></div>
+						</div>
+						<div class="screen-layer screen-hud" id="screen-hud">
+							<div class="paper-doll" data-hud="paper_doll"></div>
+							<div class="effects" data-hud="status_effects"><span></span><span></span></div>
+							<div class="crosshair" data-hud="crosshair"></div>
+							<div class="armor" data-hud="armor">◆◆◆◆◆◆◆◆◆◆</div>
+							<div class="air" data-hud="air_bubbles">○○○○○○○○○○</div>
+							<div class="stats"><span class="health" data-hud="health">♥♥♥♥♥♥♥♥♥♥</span><span class="hunger" data-hud="food">🍗🍗🍗🍗🍗🍗🍗🍗🍗🍗</span></div>
+							<div class="xp" data-hud="xp"><span></span></div>
+							<div class="hotbar" data-hud="hotbar"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+						</div>
+						<div class="screen-layer">
+							<div class="screen-chat" id="screen-chat"></div>
+							<div class="screen-tip mc-text" id="screen-tip"></div>
+							<div class="screen-popup mc-text" id="screen-popup"></div>
+							<div class="screen-actionbar mc-text" id="screen-actionbar"></div>
+							<div class="screen-title mc-text" id="screen-title"><div class="title"></div><div class="subtitle"></div></div>
+						</div>
+						<div class="screen-fade" id="screen-fade"></div>
+						<div class="screen-layer">
+							<div class="screen-camera" id="screen-camera"></div>
+							<div class="screen-fov" id="screen-fov" hidden></div>
+							<div class="screen-log" id="screen-log"></div>
+						</div>
+						<div class="screen-end" id="screen-end" hidden></div>
+					</div>
+				</div>
+				<div class="timeline cutscene-transport" role="group" aria-label="Playback">
+					<button class="btn btn-sm" type="button" id="btn-start" aria-label="Back to start (Home)" title="Back to start (Home)">⏮</button>
+					<button class="btn btn-sm btn-primary" type="button" id="btn-play" aria-label="Play (Space)" title="Play / pause (Space)">▶ Play</button>
+					<span class="time" id="time-label">0:00.00 / 0:00.00</span>
+					<label class="inline-field">Speed
+						<select id="speed">
+							<option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+						</select>
+					</label>
+					<label class="check small"><input type="checkbox" id="repeat"> Repeat</label>
+					<div class="spacer"></div>
+					<label class="inline-field">Zoom <input type="range" id="zoom" min="20" max="240" step="5" value="70" aria-label="Timeline zoom (pixels per second)"></label>
+					<label class="check small" title="Hold Alt while dragging to place freely"><input type="checkbox" id="snap" checked> Snap 0.05 s</label>
+				</div>
+				<div class="gantt" id="gantt">
+					<div class="gantt-labels" id="gantt-labels" aria-hidden="true"></div>
+					<div class="gantt-scroll" id="gantt-scroll">
+						<div class="gantt-content" id="gantt-content">
+							<div class="gantt-ruler" id="gantt-ruler" title="Click or drag to move the playhead"></div>
+							<div id="gantt-tracks" role="list" aria-label="Events on the timeline"></div>
+							<div class="gantt-end-shade" id="gantt-end-shade"></div>
+							<div class="gantt-end" id="gantt-end" title="End of the cutscene"></div>
+							<div class="gantt-playhead" id="gantt-playhead"></div>
+						</div>
+					</div>
+				</div>
+			</section>
+
+			<aside class="panel panel-right" aria-label="Event inspector and export">
+				<div class="panel-head">
+					<h2 id="inspector-heading">Event</h2>
+					<span class="muted small" id="inspector-sub"></span>
+				</div>
+				<div class="panel-body">
+					<div id="inspector"></div>
+					<h2 class="section-title">Export</h2>
+					<div id="output"></div>
+				</div>
+			</aside>
+		</div>
+	</main>
+</body>
+</html>

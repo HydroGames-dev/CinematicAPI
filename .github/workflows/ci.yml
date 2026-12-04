@@ -93,6 +93,9 @@ jobs:
           done
           exit $status
 
+      - name: Website self-test
+        run: node docs/tests/selftest.mjs
+
       - name: Check wiki index
         if: hashFiles('docs/wiki/pages.json') != ''
         run: node -e "const p=require('./docs/wiki/pages.json');const fs=require('fs');for(const x of p){if(!fs.existsSync('docs/wiki/'+x.slug+'.md')){console.error('missing page '+x.slug);process.exit(1)}}console.log(p.length+' wiki pages OK')"

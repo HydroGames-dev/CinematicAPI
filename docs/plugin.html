@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Plugin Generator · CinematicAPI</title>
+	<meta name="description" content="Turn CinematicAPI camera paths and cutscenes into a ready-to-run PocketMine-MP plugin: play them with a command or when a player joins. Download a .phar or the source.">
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="assets/css/main.css">
+	<link rel="stylesheet" href="assets/css/pages.css">
+	<script>
+		(function () { try { var t = localStorage.getItem('cinematic.theme'); if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+	</script>
+	<script type="module" src="assets/js/pages/plugin.js"></script>
+</head>
+<body>
+	<header id="site-header" class="site-header"></header>
+	<main id="main" tabindex="-1">
+		<div class="container">
+			<div class="page-head">
+				<h1>Plugin Generator</h1>
+				<p class="lead">Turn your camera paths and cutscenes into a small PocketMine-MP plugin that plays them with a command or when a player joins. Download the <code>.phar</code>, put it in your <code>plugins</code> folder next to CinematicAPI, and restart the server.</p>
+			</div>
+
+			<div class="plugin-layout">
+				<div class="plugin-config">
+					<section class="card" aria-labelledby="info-heading">
+						<div class="card-head">
+							<h2 id="info-heading"><span class="step" aria-hidden="true">1</span> Plugin</h2>
+							<button class="btn btn-sm btn-ghost" type="button" id="btn-reset">Start over</button>
+						</div>
+						<div id="info-form" class="form-grid"></div>
+					</section>
+
+					<section class="card" aria-labelledby="assets-heading" id="assets-card">
+						<h2 id="assets-heading"><span class="step" aria-hidden="true">2</span> Paths and cutscenes</h2>
+						<p class="muted small">Add them from your browser library (what you saved in the <a href="editor.html">Path Editor</a> and the <a href="cutscene.html">Cutscene Builder</a>) or upload <code>.json</code> files from <code>plugin_data/CinematicAPI</code>. The file name is the name.</p>
+						<ul id="asset-list" class="asset-list" aria-label="Included paths and cutscenes"></ul>
+						<div class="asset-add">
+							<label class="sr-only" for="add-library">Add from the library</label>
+							<select id="add-library"></select>
+							<button class="btn btn-sm" type="button" id="btn-add-library">Add</button>
+							<button class="btn btn-sm" type="button" id="btn-upload" title="Or drop .json files on this box">Upload .json…</button>
+						</div>
+					</section>
+
+					<section class="card" aria-labelledby="triggers-heading">
+						<h2 id="triggers-heading"><span class="step" aria-hidden="true">3</span> Triggers</h2>
+						<p class="muted small">What starts the camera. Paths and cutscenes in the plugin can also be played with <code>/cinematic path play</code>, <code>/cinematic cutscene play</code> or from your own code.</p>
+						<div id="trigger-list" class="trigger-list"></div>
+						<div class="row gap-sm">
+							<button class="btn btn-sm" type="button" id="btn-add-command">+ Command</button>
+							<button class="btn btn-sm" type="button" id="btn-add-join">+ When a player joins</button>
+						</div>
+					</section>
+				</div>
+
+				<section class="card plugin-output" aria-labelledby="download-heading">
+					<h2 id="download-heading"><span class="step" aria-hidden="true">4</span> Download</h2>
+					<div id="problems-box" aria-live="polite"></div>
+					<div class="row gap-sm download-row">
+						<button class="btn btn-primary" type="button" id="btn-phar">Download .phar</button>
+						<button class="btn" type="button" id="btn-zip">Source .zip</button>
+					</div>
+					<p class="muted small">The <code>.phar</code> loads as it is. The source zip has the same files as a folder, to read or change the code (folder plugins need DevTools).</p>
+					<h3 class="section-title">Files</h3>
+					<ul id="file-list" class="file-list" aria-label="Files of the plugin"></ul>
+					<div id="file-view"></div>
+				</section>
+			</div>
+
+			<section class="section" aria-labelledby="how-heading">
+				<h2 id="how-heading">How the generated plugin works</h2>
+				<div class="card-grid">
+					<div class="card">
+						<h3>On enable</h3>
+						<p class="small">It reads <code>resources/paths/&lt;name&gt;.json</code> with <code>CameraPath::fromJson()</code> and <code>resources/cutscenes/&lt;name&gt;.json</code> with <code>Cutscene::fromJson()</code>, and registers them with <code>Cinematic::paths()->register()</code> and <code>Cinematic::cutscenes()->register()</code>. Nothing is written to the disk.</p>
+					</div>
+					<div class="card">
+						<h3>Commands</h3>
+						<p class="small">Each command gets its own permission in <code>plugin.yml</code>. With “other players” on, <code>/command &lt;player&gt;</code> plays it for someone else (a second permission, operators by default); the console must name a player.</p>
+					</div>
+					<div class="card">
+						<h3>On join</h3>
+						<p class="small">A <code>PlayerJoinEvent</code> listener waits the delay you choose (the client needs a moment to load the world), then plays the path or cutscene. “First join only” uses <code>Player::hasPlayedBefore()</code>.</p>
+					</div>
+					<div class="card">
+						<h3>Requirements</h3>
+						<p class="small">PocketMine-MP 5 / Axolotl with CinematicAPI installed: the plugin declares <code>depend: [CinematicAPI]</code>, so the server loads CinematicAPI first. Paths a cutscene plays by name must be in the plugin or in <code>plugin_data/CinematicAPI/paths</code>.</p>
+					</div>
+				</div>
+			</section>
+		</div>
+	</main>
+</body>
+</html>
