@@ -174,10 +174,17 @@ export function initPage(active) {
 	themeButton.addEventListener('click', () => { setTheme(getTheme() === 'dark' ? 'light' : 'dark'); updateThemeButton(); });
 	updateThemeButton();
 
-	menuButton.addEventListener('click', () => {
-		const open = !header.classList.contains('nav-open');
+	const setMenu = (open) => {
 		header.classList.toggle('nav-open', open);
 		menuButton.setAttribute('aria-expanded', String(open));
+	};
+	menuButton.addEventListener('click', () => setMenu(!header.classList.contains('nav-open')));
+	// Phone menu: close it with Escape or a tap outside the header
+	document.addEventListener('keydown', (e) => {
+		if (e.key === 'Escape' && header.classList.contains('nav-open')) { setMenu(false); menuButton.focus(); }
+	});
+	document.addEventListener('pointerdown', (e) => {
+		if (header.classList.contains('nav-open') && !header.contains(e.target)) setMenu(false);
 	});
 
 	header.append(skip, el('div', { class: 'header-inner' }, brand, nav, el('div', { class: 'header-actions' }, themeButton, menuButton)));
@@ -189,7 +196,7 @@ export function initPage(active) {
 				el('span', { class: 'footer-links' },
 					el('a', { href: 'wiki.html' }, 'Wiki'),
 					el('a', { href: GITHUB_URL, target: '_blank', rel: 'noopener' }, 'GitHub'),
-					el('a', { href: 'vendor/three/LICENSE' }, 'three.js licence'),
+					el('a', { href: 'vendor/three/LICENSE.txt' }, 'three.js licence'),
 					el('a', { href: 'vendor/marked/LICENSE.md' }, 'marked licence'))),
 			el('p', { class: 'footer-note' }, 'Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.')));
 	}

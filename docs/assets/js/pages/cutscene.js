@@ -468,7 +468,9 @@ function updateEventMeta() {
 	if (!event || !meta) return;
 	meta.innerHTML = '';
 	const d = eventDuration(event);
-	meta.append(el('div', {}, d > 0 ? `Lasts ${fmt(d)} s (until ${fmt(event.time + d)} s).` : 'Instant (counts as 0 s for the cutscene length).'));
+	const runs = ['model', 'path'].includes(event.type);
+	meta.append(el('div', {}, d > 0 ? `Lasts ${fmt(d)} s (until ${fmt(event.time + d)} s).`
+		: runs ? 'Counts as 0 s for the cutscene length: it runs until the next camera event or the end of the cutscene.' : 'Instant (counts as 0 s for the cutscene length).'));
 	const error = eventError(event);
 	if (error) meta.append(el('div', { class: 'callout error event-error', role: 'alert' }, `⚠ ${error}`));
 	if (event.type === 'text' || ['title', 'message', 'actionbar', 'tip', 'popup'].includes(event.type)) {
@@ -500,8 +502,7 @@ function modelForm(form, event, onChange) {
 	});
 	form.append(box);
 	const notes = [];
-	if (model.type !== 'path' && event.data.params.duration == null) notes.push('Set "duration": the cutscene only counts params.duration when it works out its length.');
-	if (model.intrinsicDuration && event.data.params.duration == null) notes.push(`This model stops by itself after ${model.intrinsicDuration} s, but the cutscene does not know that.`);
+	if (model.type !== 'path') notes.push('Without "duration", the cutscene counts the model\'s own length (dolly and crane 5 s, spiral 10 s, revolutions), or 0 s when it follows a player or runs until stopped: then the next camera event or the end of the cutscene stops it.');
 	notes.push('In a cutscene the camera stays on the last shot when the model ends (clear_on_finish is ignored): add a "Clear camera" event to give the view back early.');
 	form.append(el('ul', { class: 'model-notes muted' }, notes.map((n) => el('li', {}, n))));
 	form.append(el('div', {}, el('button', {
@@ -636,19 +637,21 @@ function problems() {
 		if (event.type === 'path' && typeof event.data.path === 'string' && event.data.path !== '' && !resolvePath(event.data.path)) {
 			list.push({ level: 'warn', text: `${where}: "${event.data.path}" is not in your library, so its length is unknown here (counted as 0 s).`, id: event.id });
 		}
+		if (event.type === 'path' && !error && (event.data.path == null || event.data.path === '')) {
+			list.push({ level: 'warn', text: `${where}: no path name, so the event does nothing.`, id: event.id });
+		}
 		if (event.type === 'model') {
 			const model = findModel(event.data.model);
 			if (!model) list.push({ level: 'error', text: `${where}: unknown model type "${event.data.model}" (the event fails when it runs).`, id: event.id });
-			else if (model.type !== 'path' && event.data.params?.duration == null) list.push({ level: 'warn', text: `${where}: no "duration" parameter, so the cutscene counts it as 0 s${model.intrinsicDuration ? ` (the model itself runs ${model.intrinsicDuration} s)` : ''}.`, id: event.id });
-			if (model?.type === 'path') {
+			else if (model.type === 'path') {
 				const name = event.data.params?.path ?? event.data.params?.name;
-				if (name && !resolvePath(name)) list.push({ level: 'warn', text: `${where}: path "${name}" is not in your library.`, id: event.id });
+				if (!name) list.push({ level: 'warn', text: `${where}: no "path" parameter, so the model fails when it starts.`, id: event.id });
+				else if (!resolvePath(name)) list.push({ level: 'warn', text: `${where}: path "${name}" is not in your library.`, id: event.id });
+			} else if (!error && eventDuration(event) === 0 && event.time >= duration() - 0.05) {
+				list.push({ level: 'warn', text: `${where}: the cutscene counts this model as 0 s and ends right when it starts. Set its "duration" (or the cutscene length).`, id: event.id });
 			}
 		}
 		if (cutscene.duration !== null && event.time > cutscene.duration) list.push({ level: 'warn', text: `${where} starts after the end (${fmt(cutscene.duration)} s) and never runs.`, id: event.id });
-		if (event.type === 'actionbar' && cutscene.settings.skippable && cutscene.settings.skipHint !== null) {
-			list.push({ level: 'warn', text: `${where}: the skip hint is sent to the action bar every 2 s and replaces this text.`, id: event.id });
-		}
 	}
 	if (cutscene.duration !== null && cutscene.duration < lastEnd) list.push({ level: 'info', text: `The length (${fmt(cutscene.duration)} s) cuts events that last until ${fmt(lastEnd)} s.` });
 	if (!hasCamera && events.length) list.push({ level: 'info', text: 'No camera, model or path event: the player keeps their own view.' });
@@ -818,7 +821,8 @@ function cameraDescription(event, t) {
 		}
 		case 'model': {
 			const p = d.params ?? {};
-			const length = p.duration != null ? num(p.duration, 0) : null;
+			const counted = eventDuration(event);
+			const length = counted > 0 ? counted : null;
 			const keys = Object.entries(p).filter(([k]) => k !== 'duration').slice(0, 4).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : v}`);
 			const done = length !== null && age >= length;
 			return {
@@ -1011,13 +1015,24 @@ function createScreenView(three) {
 	scene.add(sun);
 	const camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 1000);
 
-	// flat grass with a block grid, kept under the camera so it never ends
-	const ground = new THREE.Group();
-	const grass = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshLambertMaterial({ color: 0x6aa84f }));
-	grass.rotation.x = -Math.PI / 2;
-	const grid = new THREE.GridHelper(200, 200, 0x5b9443, 0x5b9443);
-	grid.position.y = 0.01;
-	ground.add(grass, grid);
+	// flat grass with block edges, kept under the camera so it never ends
+	const tile = document.createElement('canvas');
+	tile.width = 32;
+	tile.height = 32;
+	const paint = tile.getContext('2d');
+	paint.fillStyle = '#6aa84f';
+	paint.fillRect(0, 0, 32, 32);
+	paint.fillStyle = '#5b9543';
+	paint.fillRect(0, 0, 32, 2);
+	paint.fillRect(0, 0, 2, 32);
+	const texture = new THREE.CanvasTexture(tile);
+	texture.colorSpace = THREE.SRGBColorSpace;
+	texture.wrapS = THREE.RepeatWrapping;
+	texture.wrapT = THREE.RepeatWrapping;
+	texture.repeat.set(800, 800);
+	texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+	const ground = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshLambertMaterial({ map: texture }));
+	ground.rotation.x = -Math.PI / 2;
 	scene.add(ground);
 
 	// compass letters on the horizon
@@ -1305,6 +1320,7 @@ function renderAll() {
 
 async function boot() {
 	renderPalette();
+	renderPreviewSettings();
 	const shared = readHashParam('cutscene');
 	const params = new URLSearchParams(location.search);
 	let loaded = false;

@@ -87,7 +87,7 @@
 	--grid-major: #a9b4c6;
 	--ground: #dfe5ee;
 
-	--tok-comment: #6a7383;
+	--tok-comment: #5c6575;
 	--tok-keyword: #b42d0c;
 	--tok-string: #2f7d0e;
 	--tok-number: #9a5b00;
@@ -339,6 +339,7 @@ th { color: var(--text-2); font-weight: 600; background: var(--surface-2); }
 }
 .badge.accent { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 [data-theme="light"] .badge.accent { color: #7a4b00; }
+[data-theme="light"] .badge.warn { color: #7a4600; }
 .badge.info { background: color-mix(in srgb, var(--accent-2) 15%, transparent); color: var(--link); border-color: color-mix(in srgb, var(--accent-2) 35%, transparent); }
 .badge.warn { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning); border-color: color-mix(in srgb, var(--warning) 35%, transparent); }
 .badge.danger { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }

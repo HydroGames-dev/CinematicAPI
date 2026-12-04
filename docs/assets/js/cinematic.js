@@ -714,7 +714,6 @@ export class CameraPath {
 		return CameraMath.lerpVector(p1, p2, u);
 	}
 
-	/** Approximate length (blocks) of the segment leaving keyframe `index`. */
 	/** Approximate length of the segment leaving keyframe `index` (straight distance for step paths). */
 	getSegmentLength(index, resolution = 16) {
 		if (!this.hasSegment(index)) return 0.0;
