@@ -1,0 +1,28 @@
+# CinematicAPI configuration
+# Docs, web path editor and code generator: https://hydrogames-dev.github.io/CinematicAPI/
+
+camera:
+  # "real": camera models and paths advance with real time, so they keep the right speed if the server lags.
+  # "tick": they advance 0.05s per server tick (slow motion when the server lags).
+  timing: real
+
+# Register the extra presets that ship with CinematicAPI (cinematic:over_shoulder, cinematic:wide_orbit...).
+extra-presets: true
+
+# Your own camera presets. They are sent to every player when they join.
+# Fields: name, inherit, position [x, y, z], rotation {yaw, pitch}, radius, view_offset [x, y],
+#         entity_offset [x, y, z], audio_listener (camera|player), player_effects, yaw_limits [min, max],
+#         rotation_speed, snap_to_target
+presets: []
+#  - name: myserver:drone
+#    inherit: minecraft:follow_orbit
+#    radius: 8
+#    view_offset: [0.0, 1.0]
+#  - name: myserver:lobby_cam
+#    inherit: minecraft:free
+#    position: [0, 100, 0]
+#    rotation: {yaw: 180, pitch: 30}
+
+replays:
+  # Save recordings to plugin_data/CinematicAPI/replays/<name>.replay when they stop.
+  auto-save: true

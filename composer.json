@@ -1,37 +1,42 @@
 {
 	"name": "hydrogames/cinematic-api",
-	"description": "cinematic api for pocketmine",
-	"version": "1.0",
-	"type": "library",
+	"description": "Cinematic camera, path-following, cutscene and replay API for Axolotl-PM (PocketMine-MP 5) servers",
+	"type": "project",
 	"license": "MIT",
-	"minimum-stability": "dev",
+	"keywords": ["pocketmine", "axolotl-pm", "minecraft", "bedrock", "camera", "cinematic", "cutscene", "replay"],
+	"homepage": "https://hydrogames-dev.github.io/CinematicAPI/",
+	"minimum-stability": "stable",
 	"prefer-stable": true,
 	"require": {
-		"symfony/filesystem": "^6.4",
-		"pocketmine/pocketmine-mp": "^5.8.0"
+		"php": "^8.1"
 	},
 	"require-dev": {
-		"sof3/pharynx": "^0.3.0"
+		"axolotl-pm/pocketmine-mp": "^5.51",
+		"phpstan/phpstan": "^2.1",
+		"phpunit/phpunit": "^10.5"
 	},
 	"autoload": {
-		"classmap": ["src"]
+		"psr-4": {
+			"cinematic\\": "src/cinematic/"
+		}
+	},
+	"autoload-dev": {
+		"psr-4": {
+			"cinematic\\tests\\": "tests/"
+		}
 	},
 	"scripts": {
-		"build-phar": [
-			"@composer install --no-dev --classmap-authoritative --ignore-platform-reqs",
-			"php -dphar.readonly=0 vendor/bin/pharynx -i=. -c -p=CinematicAPI.phar"
-		]
+		"analyse": "phpstan analyse --memory-limit=1G",
+		"test": "phpunit",
+		"build-phar": "@php -dphar.readonly=0 build/build-phar.php"
 	},
 	"config": {
 		"sort-packages": true,
-		"allow-plugins": {
-			"phpstan/extension-installer": true
-		}
+		"platform-check": false
 	},
 	"authors": [
 		{
 			"name": "HydroGamesDev",
-			"email": "hydrogamesnetwork@gmail.com",
 			"role": "Developer"
 		}
 	]

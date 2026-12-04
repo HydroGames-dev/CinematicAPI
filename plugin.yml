@@ -1,9 +1,38 @@
 name: CinematicAPI
 main: cinematic\Loader
-author: HydroGames
+version: 2.0.0
 api: 5.0.0
-version: 1.0.0
+author: HydroGames
+description: Camera API, camera models, path following, cutscenes and replays for Axolotl / PocketMine-MP 5
+website: https://hydrogames-dev.github.io/CinematicAPI/
+
 permissions:
+  cinematic.command:
+    default: true
+    description: "Use /cinematic (each sub-command has its own permission)"
+  cinematic.command.skip:
+    default: true
+    description: "Skip skippable cutscenes with /cinematic skip"
+  cinematic.command.camera:
+    default: op
+    description: "Presets, fade, shake, FOV, HUD and camera models"
+  cinematic.command.path:
+    default: op
+    description: "List, play, generate and delete camera paths"
   cinematic.command.editor:
     default: op
-    description: "Editor Permission"
+    description: "In-game path editor"
+  cinematic.command.cutscene:
+    default: op
+    description: "Play and manage cutscenes"
+  cinematic.command.replay:
+    default: op
+    description: "Record, delete and convert replays"
+    children:
+      cinematic.command.replay.watch: true
+  cinematic.command.replay.watch:
+    default: op
+    description: "Watch replays and control playback"
+  cinematic.command.reload:
+    default: op
+    description: "Reload paths and cutscenes from disk"

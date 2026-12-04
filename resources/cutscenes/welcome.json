@@ -1,0 +1,23 @@
+{
+    "format": "cinematic:cutscene",
+    "version": 1,
+    "name": "welcome",
+    "description": "Example: an orbit around the viewer with titles. Play it with /cinematic cutscene play welcome",
+    "settings": {
+        "skippable": true,
+        "skipHint": "§7Sneak to skip",
+        "hideHud": true,
+        "freeze": true,
+        "invisible": false,
+        "restorePosition": true
+    },
+    "duration": 10,
+    "events": [
+        {"time": 0, "type": "fade", "color": "#000000", "fadeIn": 0, "stay": 0.5, "fadeOut": 1},
+        {"time": 0, "type": "model", "model": "spiral", "params": {"center": "@self", "radius_from": 3, "radius_to": 9, "height_from": 1, "height_to": 6, "speed": 36, "duration": 10}},
+        {"time": 0.5, "type": "title", "title": "§bWelcome", "subtitle": "§7to the server, {player}", "fadeIn": 0.5, "stay": 3, "fadeOut": 0.5},
+        {"time": 1, "type": "sound", "sound": "random.levelup", "volume": 1, "pitch": 1},
+        {"time": 5, "type": "actionbar", "text": "§eMade with CinematicAPI"},
+        {"time": 8.5, "type": "fade", "color": "#000000", "fadeIn": 1, "stay": 0.5, "fadeOut": 1}
+    ]
+}

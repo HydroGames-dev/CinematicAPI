@@ -1,345 +1,175 @@
 <?php
 
+declare(strict_types=1);
+
 namespace cinematic;
 
-use cinematic\Loader;
-use pocketmine\network\mcpe\protocol\SetHudPacket;
-use pocketmine\network\mcpe\protocol\types\camera\CameraPreset;
-use pocketmine\network\mcpe\protocol\types\hud\{HudElement, HudVisibility};
+use cinematic\camera\Camera;
+use cinematic\camera\Ease;
+use cinematic\camera\Shot;
+use cinematic\camera\ShakeType;
+use cinematic\math\Rotation;
+use pocketmine\block\utils\DyeColor;
+use pocketmine\color\Color;
+use pocketmine\math\Vector2;
+use pocketmine\math\Vector3;
 use pocketmine\player\Player;
-use pocketmine\Server;
-use pocketmine\math\{
-	Vector2,
-	Vector3
-};
-use pocketmine\{
-	scheduler\ClosureTask,
-	scheduler\TaskHandler
-};
-use pocketmine\{
-	block\utils\DyeColor,
-	color\Color,
-	world\Position,
-	utils\SingletonTrait
-};
-use pocketmine\network\mcpe\{
-	protocol\CameraInstructionPacket,
-	protocol\CameraPresetsPacket,
-	protocol\CameraShakePacket,
-};
-use pocketmine\network\mcpe\protocol\types\{
-	camera\CameraFadeInstruction,
-	camera\CameraFadeInstructionColor,
-	camera\CameraFadeInstructionTime,
-	camera\CameraSetInstruction,
-	camera\CameraSetInstructionEase,
-	camera\CameraSetInstructionEaseType,
-	camera\CameraSetInstructionRotation,
-	camera\CameraTargetInstruction
-};
+use pocketmine\scheduler\ClosureTask;
+use pocketmine\scheduler\TaskHandler;
+use pocketmine\world\Position;
+use function is_int;
 
-class CameraAPI{
-	use SingletonTrait;
+/**
+ * Compatibility layer for plugins written for CinematicAPI 1.x. Every method forwards to the new {@see Camera}.
+ *
+ * @deprecated use {@see Cinematic::camera()} instead. See the wiki page "Migrating from 1.x".
+ */
+final class CameraAPI{
 
-	public TaskHandler|null $timingTask = null;
-	public Vector3|null $cameraPosition = null;
-	public int|float $seconds = 0;
-	public Player $player;
+	private ?TaskHandler $timingTask = null;
+	private int $seconds = 0;
 
-	public function __construct(Player $player){
-		$this->player = $player;
-		$this->sendAllPresets();
-		$this->cameraPosition = Vector3::zero();
+	public function __construct(private Player $player){}
+
+	private function camera() : Camera{
+		return Cinematic::camera($this->player);
 	}
 
-	public function sendAllPresets(): void{
-		$array = [
-			new CameraPreset("minecraft:free", "", null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0, 0, CameraPreset::AUDIO_LISTENER_TYPE_CAMERA, null, null, null),
-			new CameraPreset("minecraft:first_person", "", null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0, 0, CameraPreset::AUDIO_LISTENER_TYPE_PLAYER, null, null, null),
-			new CameraPreset("minecraft:third_person", "", null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0, 0,CameraPreset::AUDIO_LISTENER_TYPE_PLAYER, null, null, null),
-			new CameraPreset("minecraft:third_person_front", "", null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0, 0, CameraPreset::AUDIO_LISTENER_TYPE_PLAYER, null, null, null),
-			new CameraPreset("minecraft:follow_orbit", "", null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0, 0, CameraPreset::AUDIO_LISTENER_TYPE_PLAYER, null, null, null),
-			new CameraPreset("minecraft:fixed_boom", "", null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0, 0, CameraPreset::AUDIO_LISTENER_TYPE_CAMERA, null, null, null),
-		];
-		if($this->getPlayer()->isConnected()){
-			$this->getPlayer()->getNetworkSession()->sendDataPacket(CameraPresetsPacket::create($array));
-			Server::getInstance()->getLogger()->info("Sent Camera Presets for: ".$this->getPlayer()->getName());
-		}
-	}
-
-	/**
-	 * Returns the Preset Type via Name
-	 * - `free`
-	 * - `first_person`
-	 * - `third_person`
-	 * - `third_person_front`
-	 * - `follow_orbit`
-	 * - `fixed_boom`
-	 */
-	public function getPreset(string $name): int{
-		$preset = match($name){
-			"free", "minecraft:free" => 0,
-			"first_person", "minecraft:first_person" => 1,
-			"third_person", "minecraft:third_person" => 2,
-			"third_person_front", "minecraft:third_person_front" => 3,
-			"follow_orbit", "minecraft:follow_orbit" => 4,
-			"fixed_boom", "minecraft:fixed_boom" => 5,
-			default => 0
-		};
-		return $preset;
-	}
-
-	public function getPlayer(): Player{
+	public function getPlayer() : Player{
 		return $this->player;
 	}
 
-	public function getCameraPosition(): ?Vector3{
-		return $this->cameraPosition;
+	public function sendAllPresets() : void{
+		$this->camera()->sendPresets();
 	}
 
-	public function convertVector3(Position|Vector3|null $data = null): Vector3|null{
-		if($data instanceof Vector3 && !is_null($data)){
-			return $data;
-		}elseif($data instanceof Position && !is_null($data)){
-			return $data->asVector3();
-		}else{
-			return null;
+	public function getPreset(string $name) : int{
+		return Cinematic::presets()->getIndex($name);
+	}
+
+	public function getCameraPosition() : ?Vector3{
+		return $this->camera()->getPosition();
+	}
+
+	public function convertVector3(Position|Vector3|null $data = null) : ?Vector3{
+		return $data?->asVector3();
+	}
+
+	public function resetCamera() : void{
+		$this->camera()->clear();
+	}
+
+	private static function presetName(int|string $preset) : string{
+		if(is_int($preset)){
+			return Cinematic::presets()->getByIndex($preset)?->getName() ?? "minecraft:free";
 		}
+		return $preset;
 	}
 
-	public function resetCamera(): void {
-		if($this->getPlayer()->isConnected()){
-			$this->getPlayer()->getNetworkSession()->sendDataPacket(CameraInstructionPacket::create(null, true, null, null, true));
-			$this->cameraPosition = Vector3::zero();
-			Server::getInstance()->getLogger()->info("Cleared Camera Instruction for: ".$this->getPlayer()->getName());
+	/**
+	 * @param int|string $preset preset index or name
+	 */
+	public function setCamera(int|string $preset, ?Vector3 $camPos = null, int|float $easeType = 0, int|float $durationEase = 0.1, Position|Vector3|null $posCameraFixing = null, int|float $pitch = 0, int|float $yaw = 0) : void{
+		$shot = Shot::preset(self::presetName($preset))
+			->position($camPos)
+			->withRotation(new Rotation((float) $yaw, (float) $pitch))
+			->lookAt($posCameraFixing?->asVector3())
+			->ease(Ease::fromOrdinal((int) $easeType), (float) $durationEase);
+		$this->camera()->set($shot);
+	}
+
+	public function addFacing(int|string $preset, ?Vector3 $comPos = null, int|float $easeType = 0, int|float $durationEase = 0.1, Position|Vector3|null $posCameraFixing = null) : void{
+		$this->camera()->set(Shot::preset(self::presetName($preset))
+			->position($comPos)
+			->lookAt($posCameraFixing?->asVector3())
+			->ease(Ease::fromOrdinal((int) $easeType), (float) $durationEase));
+	}
+
+	public function addRotation(int|string $preset, ?Vector3 $comPos = null, int|float $easeType = 0, int|float $durationEase = 0.1, int|float $pitch = 0, int|float $yaw = 0) : void{
+		$this->camera()->set(Shot::preset(self::presetName($preset))
+			->position($comPos)
+			->rotation((float) $yaw, (float) $pitch)
+			->ease(Ease::fromOrdinal((int) $easeType), (float) $durationEase));
+	}
+
+	public function setTestCamera(int|string $preset, ?Vector3 $camPos = null, int|float $easeType = 0, int|float $durationEase = 0.1, Position|Vector3|null $posCameraFixing = null, int|float $pitch = 0, int|float $yaw = 0, ?Vector2 $viewOffset = null, ?Vector3 $entityOffset = null, ?bool $default = false) : void{
+		$shot = Shot::preset(self::presetName($preset))
+			->position($camPos)
+			->withRotation(new Rotation((float) $yaw, (float) $pitch))
+			->lookAt($posCameraFixing?->asVector3())
+			->ease(Ease::fromOrdinal((int) $easeType), (float) $durationEase)
+			->asDefault($default ?? false);
+		if($viewOffset !== null){
+			$shot = $shot->viewOffset($viewOffset->x, $viewOffset->y);
 		}
-	}
-
-	public function createSetIntruction(
-		$preset,
-		?CameraSetInstructionEase $ease = null,
-		?Vector3 $cameraPosition = null,
-		?CameraSetInstructionRotation $rotation = null,
-		?Vector3 $facingPosition = null,
-		?Vector2 $viewOffset = null,
-		?Vector3 $entityOffset = null,
-		?bool $default = false
-	): CameraSetInstruction {
-		return new CameraSetInstruction(
-			$preset,
-			$ease,
-			$cameraPosition,
-			$rotation,
-			$facingPosition,
-			$viewOffset,
-			$entityOffset,
-			$default
-		);
-	}
-
-	public function createEase(int|float $type = CameraSetInstructionEaseType::LINEAR, int|float $duration = 0.1): CameraSetInstructionEase {
-		return new CameraSetInstructionEase($type, $duration);
-	}
-
-	public function createRotation(int|float $pitch = 0, int|float $yaw = 0): CameraSetInstructionRotation {
-		return new CameraSetInstructionRotation($pitch, $yaw);
-	}
-
-	public function addFacing(
-		$preset,
-		?Vector3 $comPos = null,
-		int|float $easeType = CameraSetInstructionEaseType::LINEAR,
-		int|float $durationEase = 0.1,
-		Position|Vector3|null $posCameraFixing = null
-	): void {
-		if($this->getPlayer()->isConnected()){
-			$set = $this->createSetIntruction(
-				$preset,
-				$this->createEase($easeType, $durationEase),
-				$this->convertVector3($comPos), // Camera Position
-				null, // Camera Rotation
-				$this->convertVector3($posCameraFixing), // Facing Position
-				null,
-				null,
-				false
-			);
-			$this->getPlayer()->getNetworkSession()->sendDataPacket(CameraInstructionPacket::create($set, null, null, null, null));
-			$this->cameraPosition =  $this->convertVector3($comPos);
+		if($entityOffset !== null){
+			$shot = $shot->entityOffset($entityOffset);
 		}
+		$this->camera()->set($shot);
 	}
 
-	public function addRotation(
-		$preset,
-		?Vector3 $comPos = null,
-		int|float $easeType = CameraSetInstructionEaseType::LINEAR,
-		int|float $durationEase = 0.1,
-		int|float $pitch = 0,
-		int|float $yaw = 0
-	): void {
-		if($this->getPlayer()->isConnected()){
-			$set = $this->createSetIntruction(
-				$preset,
-				$this->createEase($easeType, $durationEase),
-				$this->convertVector3($comPos), // Camera Position
-				$this->createRotation($pitch, $yaw), // Camera Rotation
-				null, // Facing Position
-				null,
-				null,
-				false
-			);
-			$this->getPlayer()->getNetworkSession()->sendDataPacket(CameraInstructionPacket::create($set, null, null, null, null));
-			$this->cameraPosition = $this->convertVector3($comPos);
-		}
+	public function setCameraTarget(?Vector3 $targetCenterOffset = null) : void{
+		$this->camera()->targetEntity($this->player, $targetCenterOffset);
 	}
 
-	public function setCamera(
-		$preset,
-		?Vector3 $camPos = null,
-		int|float $easeType = CameraSetInstructionEaseType::LINEAR,
-		int|float $durationEase = 0.1,
-		Position|Vector3|null $posCameraFixing = null,
-		int|float $pitch = 0,
-		int|float $yaw = 0
-	): void {
-		if($this->getPlayer()->isConnected()){
-			$set = $this->createSetIntruction(
-				$preset,
-				new CameraSetInstructionEase($easeType, $durationEase),
-				$this->convertVector3($camPos), // Camera Position
-				new CameraSetInstructionRotation($pitch, $yaw), // Camera Rotation
-				$this->convertVector3($posCameraFixing), // Facing Position
-				null,
-				null,
-				false
-			);
-			$this->getPlayer()->getNetworkSession()->sendDataPacket(CameraInstructionPacket::create($set, null, null, null, null));
-			$this->cameraPosition = $this->convertVector3($camPos);
-		}
+	public function addFade(Color|DyeColor|null $color, int|float $fadeInTime = 0.5, int|float $stayTime = 1.0, int|float $fadeOutTime = 0.5) : void{
+		$this->camera()->fade($color, (float) $fadeInTime, (float) $stayTime, (float) $fadeOutTime);
 	}
 
-	public function setTestCamera(
-		$preset,
-		?Vector3 $camPos = null,
-		int|float $easeType = CameraSetInstructionEaseType::LINEAR,
-		int|float $durationEase = 0.1,
-		Position|Vector3|null $posCameraFixing = null,
-		int|float $pitch = 0,
-		int|float $yaw = 0,
-		?Vector2 $viewOffset,
-		?Vector3 $entityOffset,
-		?bool $default = false
-	){
-		if($this->getPlayer()->isConnected()){
-			$set = $this->createSetIntruction(
-				$preset,
-				new CameraSetInstructionEase($easeType, $durationEase),
-				$this->convertVector3($camPos), // Camera Position
-				new CameraSetInstructionRotation($pitch, $yaw), // Camera Rotation
-				$this->convertVector3($posCameraFixing), // Facing Position
-				$viewOffset,
-				$entityOffset,
-				$default
-			);
-			$this->getPlayer()->getNetworkSession()->sendDataPacket(CameraInstructionPacket::create($set, null, null, null, null));
-			$this->cameraPosition = $this->convertVector3($camPos);
-		}
+	public function addShake(int|float $intensity = 0.2, int|float $duration = 1.0, int|float $shakeType = 1) : void{
+		$this->camera()->shake((float) $intensity, (float) $duration, (int) $shakeType === ShakeType::POSITIONAL->value ? ShakeType::POSITIONAL : ShakeType::ROTATIONAL);
 	}
 
-	public function setCameraTarget(?Vector3 $targetCenterOffset = null): void {
-		if($this->getPlayer()->isConnected()){
-			$position = Vector3::zero();
-			if(!is_null($targetCenterOffset)){
-				$position = $this->convertVector3($targetCenterOffset);
-			}
-			$target = new CameraTargetInstruction($position, $this->getPlayer()->getId());
-			$this->getPlayer()->getNetworkSession()->sendDataPacket(CameraInstructionPacket::create(null, null, null, $target, null));
-			$this->cameraPosition = $this->convertVector3($position);
-		}
+	public function stopShake() : void{
+		$this->camera()->stopShake();
 	}
 
-	public function addFade(
-		Color|DyeColor|null $color,
-		int|float $fadeInTime = 0.5,
-		int|float $stayTime = 1.0,
-		int|float $fadeOutTime = 0.5
-	): void{
-		$colorBlock = false;
-		if($color instanceof DyeColor){
-			if($color->getDisplayName() === DyeColor::BLACK()->getDisplayName()){
-				$red = 0.0;
-				$green = 0.0;
-				$blue = 0.0;
-				$colorBlock = true;
-			}
-			$color = $color->getRgbValue();
-		}
-		if(!$colorBlock){
-			$red = $color->getR() / 255 * 0.9 + 0.1;
-			$green = $color->getG() / 255 * 0.9 + 0.1;
-			$blue = $color->getB() / 255 * 0.9 + 0.1;
-		}
-		if($this->getPlayer()->isConnected()){
-			$this->getPlayer()->getNetworkSession()->sendDataPacket(CameraInstructionPacket::create(null, null, new CameraFadeInstruction(new CameraFadeInstructionTime($fadeInTime, $stayTime, $fadeOutTime), new CameraFadeInstructionColor($red, $green, $blue)), null, null));
-		}
-	}
-
-	public function addShake(int|float $intensity = 0.2, int|float $duration = 1.0, int|float $shakeType = CameraShakePacket::TYPE_ROTATIONAL): void{
-		if($this->getPlayer()->isConnected()){
-			$this->getPlayer()->getNetworkSession()->sendDataPacket(CameraShakePacket::create($intensity, $duration, $shakeType, CameraShakePacket::ACTION_ADD));
-		}
-	}
-
-	public function stopShake(): void{
-		if($this->getPlayer()->isConnected()){
-			$this->getPlayer()->getNetworkSession()->sendDataPacket(CameraShakePacket::create(0, 0, CameraShakePacket::TYPE_ROTATIONAL, CameraShakePacket::ACTION_STOP));
-		}
-	}
-// CutScene Stuff
-	public function getTaskHandler(): TaskHandler|null {
+	public function getTaskHandler() : ?TaskHandler{
 		return $this->timingTask;
 	}
 
-	public function setTaskHandler(TaskHandler|null $task = null): void{
+	public function setTaskHandler(?TaskHandler $task = null) : void{
 		$this->timingTask = $task;
 	}
 
-	public function isRunning(): bool {
-		return !is_null($this->getTaskHandler());
+	public function isRunning() : bool{
+		return $this->timingTask !== null;
 	}
-	
-	public function startTiming(callable $task, int|float $duration = 20): void {
-		$taskHandler = Loader::getInstance()->getScheduler()->scheduleRepeatingTask(new ClosureTask(function () use ($task): void{
-			if($this->getPlayer()->isConnected()){
-				$task($this, $this->seconds, $this->getPlayer());
+
+	/**
+	 * Calls $task($this, $secondsElapsed, $player) every $duration ticks until {@see CameraAPI::stopRunning()}.
+	 *
+	 * @deprecated build a {@see \cinematic\cutscene\Cutscene} instead
+	 */
+	public function startTiming(callable $task, int|float $duration = 20) : void{
+		$this->stopRunning();
+		$this->timingTask = Cinematic::plugin()->getScheduler()->scheduleRepeatingTask(new ClosureTask(function() use ($task) : void{
+			if($this->player->isConnected()){
+				$task($this, $this->seconds, $this->player);
 				$this->seconds++;
 			}else{
 				$this->stopRunning();
 			}
-		}), $duration);
-		$this->setTaskHandler($taskHandler);
+		}), (int) $duration);
 	}
 
-	public function stopRunning(): bool {
-		if(!is_null($this->getTaskHandler())){
-			if(!$this->getTaskHandler()->isCancelled()){
+	public function stopRunning() : bool{
+		if($this->timingTask !== null){
+			$this->timingTask->cancel();
+			$this->timingTask = null;
+			$this->seconds = 0;
+			if($this->player->isConnected()){
 				$this->resetCamera();
-				$this->getTaskHandler()->cancel();
-				$this->setTaskHandler();
-				$this->seconds = 0;
-				$this->cameraPosition = Vector3::zero();
-				Server::getInstance()->getLogger()->info("Stopped Running Task for Camera");
 			}
 		}
-		return !$this->isRunning();
-	}
-// Extra
-    public function hideHud(){
-		$pk = SetHudPacket::create([HudElement::PAPER_DOLL, HudElement::ARMOR, HudElement::TOOLTIPS, HudElement::TOUCH_CONTROLS, HudElement::CROSSHAIR, HudElement::HOTBAR, HudElement::HEALTH, HudElement::XP, HudElement::FOOD, HudElement::AIR_BUBBLES, HudElement::HORSE_HEALTH, HudElement::STATUS_EFFECTS, HudElement::ITEM_TEXT], HudVisibility::HIDE);
-		$this->getPlayer()->getNetworkSession()->sendDataPacket($pk);
+		return true;
 	}
 
-	public function showHud(){
-		$packet = SetHudPacket::create([HudElement::PAPER_DOLL, HudElement::ARMOR, HudElement::TOOLTIPS, HudElement::TOUCH_CONTROLS, HudElement::CROSSHAIR, HudElement::HOTBAR, HudElement::HEALTH, HudElement::XP, HudElement::FOOD, HudElement::AIR_BUBBLES, HudElement::HORSE_HEALTH, HudElement::STATUS_EFFECTS, HudElement::ITEM_TEXT], HudVisibility::RESET);
-		$this->getPlayer()->getNetworkSession()->sendDataPacket($packet);
+	public function hideHud() : void{
+		$this->camera()->hideHud();
+	}
+
+	public function showHud() : void{
+		$this->camera()->showHud();
 	}
 }
