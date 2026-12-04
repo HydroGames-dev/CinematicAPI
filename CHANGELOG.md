@@ -33,7 +33,7 @@ A full rewrite for [Axolotl-PM](https://github.com/axolotl-pm/PocketMine-MP) 5.5
 - In-game path editor, with tool items to add, select, move, retime, ease, aim and preview keyframes, plus undo.
 - `/cinematic` command (aliases `/cin`, `/cm`) with camera, path, editor, cutscene and replay sub-commands and fine-grained permissions.
 - Events for path, cutscene and replay start and end.
-- Website and wiki (GitHub Pages), with a visual path editor, code generators and converters.
+- Website (GitHub Pages) with a 3D path editor, cutscene builder, model builder, replay viewer, easing/preset/command builders and a plugin generator that turns paths and cutscenes into a ready-to-load `.phar`, plus the full wiki.
 - PHPUnit tests, PHPStan level 8, CI and a phar build script.
 
 ### Changed
